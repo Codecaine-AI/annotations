@@ -58,7 +58,7 @@ export function assertWorkFolder(key: string, envKey: string, value: string, fil
   if (!copy) return;
   throw new Error(
     `${key} ${value} is inside a knowledge-base ${copy.role} (${join(copy.root, KNOWLEDGE_ROOT_FILE)}), and writes there are reverted. ` +
-      `Start threads in a work folder instead: set "workFolder" (DISPATCHER_WORK_FOLDER) or "${key}" (${envKey}) in ${file} to a work folder, such as a scratch folder. ` +
+      `Start threads in a work folder instead: set ${key === "workFolder" ? `"workFolder" (DISPATCHER_WORK_FOLDER)` : `"workFolder" (DISPATCHER_WORK_FOLDER) or "${key}" (${envKey})`} in ${file} to a work folder, such as a scratch folder. ` +
       `Knowledge-base writes go through the central knowledge-system and docs tools.`,
   );
 }
