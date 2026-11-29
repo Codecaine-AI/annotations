@@ -19,7 +19,7 @@ lookup, the `t3` calls and the backoff are shared (`src/dispatcher.ts`).
 | Stream | docs-server `GET /api/events` | Canvas Studio `GET /api/canvas-annotation-events` | Prompt service `GET /api/events` |
 | Store | docs-server annotation routes | Studio file API, writes with `If-Match` | Prompt service annotation routes, bearer token |
 | Startup scan | every page in `/api/tree` | every board in `/api/canvases` | every prompt `prompts_discover` finds in `promptWorkspace` |
-| T3 project | `t3Project`: the repo that owns the pages | `canvasT3Project`: the canvas repo | `promptT3Project`: the prompt-kit repo |
+| T3 project | `workFolder` (or `t3Project`): a work folder, never a knowledge-base copy | `canvasT3Project`: the canvas repo | `promptT3Project`: the prompt-kit repo |
 | Thread title | `<page title> · docs` | `<board title> · canvas` | `<prompt title from the catalog> · prompt` |
 | First step | call `docs_capabilities`, and topic `workflow` holds the steps | call `canvas_capabilities`, then read topic `workflow` | call `prompts_capabilities`, then read topic `standards`, and topic `work-requests` holds the steps |
 | Agent answers with | `docs_annotation_write` with `reply`, then `resolve` | `annotate` with `thread`, then `resolve_request` | `prompts_request_reply`, then `prompts_request_reply` with `close` |
@@ -44,7 +44,8 @@ named by `DISPATCHER_CONFIG`). Each key has an environment variable that wins.
 |---|---|---|---|
 | `surfaces` | `DISPATCHER_SURFACES` | The sources to run: a list or comma string of `docs`, `canvas`, `prompt`. | all three |
 | `docsProject` | `DISPATCHER_DOCS_PROJECT` | Docs project id from `~/.local/state/codecaine-docs/projects.json`. | required for docs unless `docsUrl` is set |
-| `t3Project` | `DISPATCHER_T3_PROJECT` | T3 project for docs pages: a path inside the repo, or a project id. | required for docs |
+| `workFolder` | `DISPATCHER_WORK_FOLDER` | The work folder where docs threads start, such as a scratch folder. Wins over `t3Project`. | unset |
+| `t3Project` | `DISPATCHER_T3_PROJECT` | T3 project for docs threads when `workFolder` is unset: a work folder path, or a project id. | `workFolder` or `t3Project` is required for docs |
 | `docsStateFile` | `DISPATCHER_DOCS_STATE_FILE` | Docs daemon state file with `url` and `token`. Read on every connect. | `~/.local/state/codecaine-docs/daemon.json` |
 | `docsUrl` | `DISPATCHER_DOCS_URL` | Explicit project API base URL, used without a token. For tests and a bare `docs serve`. | unset |
 | `canvasStudioUrl` | `DISPATCHER_CANVAS_STUDIO_URL` | Canvas Studio base URL. | `http://127.0.0.1:3999`, the studio's dev port |
@@ -57,6 +58,15 @@ named by `DISPATCHER_CONFIG`). Each key has an environment variable that wins.
 | `t3Provider`, `t3Model` | `DISPATCHER_T3_PROVIDER`, `DISPATCHER_T3_MODEL` | Provider instance id and model slug for new threads. Required when a T3 project has no default model. Set both or neither. | unset |
 
 `config.example.json` holds the command-center values.
+
+**Work folder, never a knowledge-base copy.** A thread writes into the folder it
+starts in. At startup the dispatcher reads `.knowledge-root.json` at each
+configured T3 project folder (`workFolder`, `t3Project`, `canvasT3Project`,
+`promptT3Project`) and its ancestors. Role `mirror` or `backup` marks a copy,
+whose writes are reverted, so the dispatcher refuses to start and names the fix:
+point `workFolder` or that key at a work folder. Knowledge-base writes go
+through the central knowledge-system and docs tools. A T3 project id is not
+checked.
 
 ## Install
 

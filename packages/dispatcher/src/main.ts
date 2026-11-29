@@ -33,7 +33,7 @@ log("dispatcher stopped");
 function createSource(surface: Surface, config: DispatcherConfig): Source {
   switch (surface) {
     case "docs":
-      // loadConfig requires t3Project when docs is on.
+      // loadConfig requires a docs work folder (workFolder or t3Project) when docs is on, and refuses a knowledge-base copy.
       return new DocsSource(() => resolveDocsEndpoint(config), config.t3Project!);
     case "canvas":
       return new CanvasSource(config.canvasStudioUrl, config.canvasT3Project);
