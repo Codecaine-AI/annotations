@@ -62,3 +62,9 @@ test("a workFolder fixes a stale mirror t3Project: the refusal's own fix starts"
   expect(fromEnv.t3Project).toBe(work);
   await expect(loadConfig(env(root, { t3Project: work, workFolder: copy }))).rejects.toThrow(`workFolder ${copy} is inside a knowledge-base mirror`);
 });
+
+test("a refused workFolder names the setting once", async () => {
+  const { root, copy, work } = tree("mirror");
+  const load = loadConfig(env(root, { t3Project: work, workFolder: copy }));
+  await expect(load).rejects.toThrow(/set "workFolder" \(DISPATCHER_WORK_FOLDER\) in /);
+});
