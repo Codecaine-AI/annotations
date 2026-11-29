@@ -9,7 +9,7 @@ Run every command from the repo root. Annotations and `packages/*` are Codecaine
 
 | Area | Owns | Command | Size, wall time |
 |---|---|---|---|
-| `src` | `@codecaine-ai/annotations`: core schema (`/core`), React panel, composer, targeting layer (`/react`) | `bun test ./src` | 4 files, 68 tests, under 1 s |
+| `src` | `@codecaine-ai/annotations`: core schema (`/core`), React panel, composer, targeting layer (`/react`) | `bun test ./src` | 4 files, 66 tests, under 1 s |
 | `packages/action-log` | `@codecaine-ai/action-log`: action log writer, schema, query CLI | `bun run --cwd packages/action-log test` | 2 files, 11 tests, under 1 s |
 | `packages/dispatcher` | Annotation dispatcher: surfaces, canvas, docs and prompt sources, T3 launch | `bun run --cwd packages/dispatcher test` | 4 files, 29 tests, about 4 s |
 
