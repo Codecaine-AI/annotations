@@ -1,6 +1,8 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { assertWorkFolder } from "./work-folder";
+
 export const SURFACES = ["docs", "canvas", "prompt"] as const;
 export type Surface = (typeof SURFACES)[number];
 
@@ -18,8 +20,14 @@ export type DispatcherConfig = {
   docsStateFile: string;
   /** Docs project id, appended to the daemon url as `/projects/<id>`. Required for docs when `docsUrl` is unset. */
   docsProject?: string;
-  /** T3 project for docs pages: a path inside the repo that owns the pages, or a project id. Required for docs. */
+  /**
+   * T3 project for docs threads: a work folder path or a project id. `workFolder` wins
+   * when set. Required for docs. Never a knowledge-base copy (`.knowledge-root.json`
+   * role `mirror` or `backup`): loadConfig refuses one.
+   */
   t3Project?: string;
+  /** The work folder for docs threads, such as a scratch folder. Overrides `t3Project` when set. */
+  workFolder?: string;
   /** Canvas Studio base URL, whose file API serves the boards and their annotation events. */
   canvasStudioUrl: string;
   /** T3 project for standalone boards: the canvas repo. */
@@ -45,6 +53,7 @@ export const ENV_KEYS = {
   docsStateFile: "DISPATCHER_DOCS_STATE_FILE",
   docsProject: "DISPATCHER_DOCS_PROJECT",
   t3Project: "DISPATCHER_T3_PROJECT",
+  workFolder: "DISPATCHER_WORK_FOLDER",
   canvasStudioUrl: "DISPATCHER_CANVAS_STUDIO_URL",
   canvasT3Project: "DISPATCHER_CANVAS_T3_PROJECT",
   promptStateFile: "DISPATCHER_PROMPT_STATE_FILE",
@@ -76,11 +85,15 @@ export async function loadConfig(env: Record<string, string | undefined> = proce
     return typeof value === "string" && value.length > 0 ? value : undefined;
   };
   const surfaces = parseSurfaces(env[ENV_KEYS.surfaces] ?? fromFile.surfaces, file);
-  const t3Project = pick("t3Project");
+  const configuredT3Project = pick("t3Project");
+  const workFolder = pick("workFolder");
+  const t3Project = workFolder ?? configuredT3Project;
   const docsUrl = pick("docsUrl");
   const docsProject = pick("docsProject");
   if (surfaces.includes("docs")) {
-    if (!t3Project) throw new Error(`t3Project is required for docs: set ${ENV_KEYS.t3Project} or "t3Project" in ${file}`);
+    if (!t3Project) {
+      throw new Error(`a work folder is required for docs: set ${ENV_KEYS.workFolder} or "workFolder" (or ${ENV_KEYS.t3Project} or "t3Project") in ${file}`);
+    }
     if (!docsUrl && !docsProject) {
       throw new Error(`docsProject is required for docs when docsUrl is unset: set ${ENV_KEYS.docsProject} or "docsProject" in ${file}`);
     }
@@ -91,17 +104,28 @@ export async function loadConfig(env: Record<string, string | undefined> = proce
     throw new Error(`t3Provider and t3Model go together: set both ${ENV_KEYS.t3Provider} and ${ENV_KEYS.t3Model}, or neither`);
   }
   const promptWorkspace = pick("promptWorkspace") ?? DEFAULT_PROMPT_KIT;
+  const canvasT3Project = pick("canvasT3Project") ?? DEFAULT_CANVAS_T3_PROJECT;
+  const promptT3Project = pick("promptT3Project") ?? DEFAULT_PROMPT_KIT;
+  // A thread started in a knowledge-base copy writes into it, and the copy reverts the writes.
+  const folders: [keyof typeof ENV_KEYS, string | undefined][] = [
+    ["workFolder", workFolder],
+    ["t3Project", configuredT3Project],
+    ["canvasT3Project", canvasT3Project],
+    ["promptT3Project", promptT3Project],
+  ];
+  for (const [key, value] of folders) if (value) assertWorkFolder(key, ENV_KEYS[key], value, file);
   return {
     surfaces,
     docsUrl,
     docsStateFile: pick("docsStateFile") ?? DEFAULT_DOCS_STATE_FILE,
     docsProject,
     t3Project,
+    workFolder,
     canvasStudioUrl: pick("canvasStudioUrl") ?? DEFAULT_CANVAS_STUDIO_URL,
-    canvasT3Project: pick("canvasT3Project") ?? DEFAULT_CANVAS_T3_PROJECT,
+    canvasT3Project,
     promptStateFile: pick("promptStateFile") ?? DEFAULT_PROMPT_STATE_FILE,
     promptWorkspace,
-    promptT3Project: pick("promptT3Project") ?? DEFAULT_PROMPT_KIT,
+    promptT3Project,
     t3Bin: pick("t3Bin") ?? "t3",
     t3Provider,
     t3Model,

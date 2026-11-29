@@ -11,7 +11,7 @@ Run every command from the repo root. Annotations and `packages/*` are Codecaine
 |---|---|---|---|
 | `src` | `@codecaine-ai/annotations`: core schema (`/core`), React panel, composer, targeting layer (`/react`) | `bun test ./src` | 4 files, 66 tests, under 1 s |
 | `packages/action-log` | `@codecaine-ai/action-log`: action log writer, schema, query CLI | `bun run --cwd packages/action-log test` | 2 files, 11 tests, under 1 s |
-| `packages/dispatcher` | Annotation dispatcher: surfaces, canvas, docs and prompt sources, T3 launch | `bun run --cwd packages/dispatcher test` | 4 files, 29 tests, about 4 s |
+| `packages/dispatcher` | Annotation dispatcher: surfaces, canvas, docs and prompt sources, T3 launch | `bun run --cwd packages/dispatcher test` | 5 files, 33 tests, about 5 s |
 
 Use `bun test ./src`, never `bun test src` (the root `test` script). A bare filter is a substring match, so `src` also runs `packages/*/src` and runs 6 files twice.
 

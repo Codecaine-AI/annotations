@@ -1,7 +1,7 @@
 {
   "surfaces": ["docs", "canvas", "prompt"],
   "docsProject": "knowledge-base-edccd558",
-  "t3Project": "/Users/Ford/workspace/knowledge-base",
+  "workFolder": "/Users/Ford/kb-scratch/dispatcher",
   "canvasT3Project": "/Users/Ford/workspace/codebases/codecaine/core/canvas",
   "promptT3Project": "/Users/Ford/workspace/codebases/codecaine/core/prompt-kit",
   "t3Provider": "claudeAgent",
