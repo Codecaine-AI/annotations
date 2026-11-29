@@ -53,3 +53,12 @@ test("accepts a folder under a knowledge root whose role is not a copy, and a T3
   expect((await loadConfig(env(root, { t3Project: nested }))).t3Project).toBe(nested);
   expect((await loadConfig(env(root, { t3Project: "project-abc123" }))).t3Project).toBe("project-abc123");
 });
+
+test("a workFolder fixes a stale mirror t3Project: the refusal's own fix starts", async () => {
+  const { root, copy, work } = tree("mirror");
+  const fromFile = await loadConfig(env(root, { t3Project: copy, workFolder: work }));
+  expect(fromFile.t3Project).toBe(work);
+  const fromEnv = await loadConfig({ ...env(root, { t3Project: copy }), DISPATCHER_WORK_FOLDER: work });
+  expect(fromEnv.t3Project).toBe(work);
+  await expect(loadConfig(env(root, { t3Project: work, workFolder: copy }))).rejects.toThrow(`workFolder ${copy} is inside a knowledge-base mirror`);
+});

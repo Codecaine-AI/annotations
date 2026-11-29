@@ -107,9 +107,10 @@ export async function loadConfig(env: Record<string, string | undefined> = proce
   const canvasT3Project = pick("canvasT3Project") ?? DEFAULT_CANVAS_T3_PROJECT;
   const promptT3Project = pick("promptT3Project") ?? DEFAULT_PROMPT_KIT;
   // A thread started in a knowledge-base copy writes into it, and the copy reverts the writes.
+  // Only the folder threads really start in is checked: a workFolder overrides t3Project, so a stale t3Project that
+  // points at a copy never blocks the fix that the refusal names.
   const folders: [keyof typeof ENV_KEYS, string | undefined][] = [
-    ["workFolder", workFolder],
-    ["t3Project", configuredT3Project],
+    workFolder ? ["workFolder", workFolder] : ["t3Project", configuredT3Project],
     ["canvasT3Project", canvasT3Project],
     ["promptT3Project", promptT3Project],
   ];
