@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createPortal } from "react-dom";
 import type { ResolvedTarget } from "../react/index";
-import { TARGETING_CSS, TargetingLayer } from "../react/index";
+import { TARGETING_CSS, TargetingLayer, useTargeting } from "../react/index";
 
 afterEach(() => {
   cleanup();
@@ -37,6 +37,41 @@ const hoverRing = () => document.querySelector('[data-annotation-ui="hover-ring"
 const hoverChip = () => document.querySelector('[data-annotation-ui="hover-chip"]');
 const selectedRing = () =>
   document.querySelector('[data-annotation-ui="selected-ring"]');
+
+it("publishes the new target reference when two hovers share anchors and a label", () => {
+  const leftTarget = { kind: "section" };
+  const rightTarget = { kind: "section" };
+  const targetNames = new Map([[leftTarget, "Left target"], [rightTarget, "Right target"]]);
+
+  function Host() {
+    const targeting = useTargeting({
+      active: true,
+      resolveTarget: (element) => {
+        const anchor = element.parentElement;
+        if (!anchor) return null;
+        return {
+          elements: [anchor],
+          label: "Section",
+          get target() {
+            return element.id === "left" ? leftTarget : rightTarget;
+          },
+        };
+      },
+    });
+    return (
+      <div ref={targeting.containerRef} {...targeting.containerProps}>
+        <p><span id="left">Left</span> <span>Right</span></p>
+        <output>{targeting.hoverTarget && targetNames.get(targeting.hoverTarget.target)}</output>
+      </div>
+    );
+  }
+
+  render(<Host />);
+  fireEvent.mouseMove(screen.getByText("Left"));
+  expect(screen.getByRole("status").textContent).toBe("Left target");
+  fireEvent.mouseMove(screen.getByText("Right"));
+  expect(screen.getByRole("status").textContent).toBe("Right target");
+});
 
 describe("TargetingLayer", () => {
   it("renders ring + chip with the resolved label on hover", () => {
