@@ -11,6 +11,7 @@
 import { createHash } from "node:crypto";
 
 import type { AnnotationChange, AnnotationReply, AnnotationThread } from "../src/source";
+import { SseFixture } from "./sse-fixture";
 
 export type CanvasAnnotation = {
   id: string;
@@ -26,16 +27,13 @@ export type CanvasAnnotation = {
 type Board = { schemaVersion: 1; id: string; title?: string; annotations: CanvasAnnotation[]; viewport: { x: number; y: number; zoom: number } };
 type Waiter = { predicate: () => boolean; resolve: () => void };
 
-const encoder = new TextEncoder();
-
 export class FakeCanvasStudio {
   readonly boards = new Map<string, Board>();
   readonly url: string;
   readonly dir = "/canvases";
   private readonly server: ReturnType<typeof Bun.serve>;
-  private readonly subscribers = new Set<ReadableStreamDefaultController<Uint8Array>>();
+  private readonly events = new SseFixture();
   private waiters: Waiter[] = [];
-  private subscribeWaiters: (() => void)[] = [];
   private counter = 0;
   /** Board ids whose next thread write meets a Studio save that landed first. */
   private readonly conflicts = new Set<string>();
@@ -57,13 +55,7 @@ export class FakeCanvasStudio {
   }
 
   stop(): void {
-    for (const controller of this.subscribers) {
-      try {
-        controller.close();
-      } catch {
-        // already closed
-      }
-    }
+    this.events.close();
     this.server.stop(true);
   }
 
@@ -81,7 +73,7 @@ export class FakeCanvasStudio {
   }
 
   subscribed(): Promise<void> {
-    return new Promise((resolve) => this.subscribeWaiters.push(resolve));
+    return this.events.subscribed();
   }
 
   /** The next thread binding on `boardId` finds that another save landed after the dispatcher read the board. */
@@ -208,8 +200,7 @@ export class FakeCanvasStudio {
       }
       for (const change of changes) {
         const event = { path: `${this.dir}/${id}.canvas.json`, canvasId: id, annotation: { id: annotation.id, intent: annotation.intent, change } };
-        const frame = encoder.encode(`data: ${JSON.stringify(event)}\n\n`);
-        for (const controller of this.subscribers) controller.enqueue(frame);
+        this.events.emit(event);
       }
     }
     this.wake();
@@ -252,7 +243,7 @@ export class FakeCanvasStudio {
 
   private async route(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
-    if (request.method === "GET" && pathname === "/api/canvas-annotation-events") return this.stream();
+    if (request.method === "GET" && pathname === "/api/canvas-annotation-events") return this.events.response();
     if (request.method === "GET" && pathname === "/api/canvases") {
       return Response.json({ canvases: [...this.boards.values()].map((board) => ({ id: board.id, title: board.title ?? board.id })) });
     }
@@ -301,23 +292,5 @@ export class FakeCanvasStudio {
       return Response.json({ id, contentHash: this.hash(canvas) });
     }
     return Response.json({ error: "Method not allowed." }, { status: 405 });
-  }
-
-  private stream(): Response {
-    let own: ReadableStreamDefaultController<Uint8Array>;
-    const body = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        own = controller;
-        this.subscribers.add(controller);
-        controller.enqueue(encoder.encode("event: connected\ndata: ok\n\n"));
-        const waiters = this.subscribeWaiters;
-        this.subscribeWaiters = [];
-        for (const resolve of waiters) resolve();
-      },
-      cancel: () => {
-        this.subscribers.delete(own);
-      },
-    });
-    return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
   }
 }
