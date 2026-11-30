@@ -175,7 +175,12 @@ test("on start it dispatches open requests filed while it was down and reuses th
     messages: [{ role: "user", text: `Annotation: ${resolved.id}\nTarget: ${SETUP_PAGE}\nDelivery: request\nRequest:\nOld request` }],
   };
   const threads = JSON.parse(readFileSync(join(state, "threads.json"), "utf8")) as unknown[];
-  writeFileSync(join(state, "threads.json"), JSON.stringify([handMade, ...threads]));
+  const sameTitle = {
+    ...handMade,
+    threadId: "22222222-3333-4444-8555-666666666666",
+    messages: [{ role: "user", text: `Request context\nRequest:\nTarget: ${SETUP_PAGE}` }],
+  };
+  writeFileSync(join(state, "threads.json"), JSON.stringify([sameTitle, handMade, ...threads]));
 
   stop = await startDispatcher();
   await fake.whenever(() => sentMarkers(pending.id).length === 1);
