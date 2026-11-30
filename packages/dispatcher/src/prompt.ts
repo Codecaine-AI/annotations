@@ -32,6 +32,8 @@ export class PromptSource implements Source {
   readonly surface = "prompt";
   private service: Service | null = null;
   private catalog = new Map<string, CatalogEntry>();
+  private nextDiscoveryId = 0;
+  private appliedDiscoveryId = 0;
   private readonly pendingDiscovery = new WeakMap<AbortSignal, Promise<void>>();
 
   constructor(
@@ -61,6 +63,7 @@ export class PromptSource implements Source {
 
   /** Re-reads the catalog through the service's `prompts_discover` tool. */
   private async discover(signal?: AbortSignal): Promise<void> {
+    const discoveryId = ++this.nextDiscoveryId;
     const result = await this.request<{ structuredContent?: Discovery & { ok?: boolean; detail?: string } }>("POST", "/rpc", {
       workspace: this.workspace,
       name: "prompts_discover",
@@ -69,6 +72,8 @@ export class PromptSource implements Source {
     signal?.throwIfAborted();
     const found = result.structuredContent;
     if (!found || found.ok === false) throw new Error(`prompts_discover failed: ${found?.detail ?? "no result"}`);
+    // A later request may already have published a newer catalog.
+    if (discoveryId < this.appliedDiscoveryId) return;
     const catalog = new Map<string, CatalogEntry>();
     for (const project of found.projects ?? []) {
       for (const prompt of project.prompts) {
@@ -77,6 +82,7 @@ export class PromptSource implements Source {
       }
     }
     this.catalog = catalog;
+    this.appliedDiscoveryId = discoveryId;
   }
 
   private entry(target: string): CatalogEntry {
