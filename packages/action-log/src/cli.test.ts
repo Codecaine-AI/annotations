@@ -53,6 +53,35 @@ test("query prints one line per record, filtered by thread, target or time, and 
   expect(limited).toEqual({ code: 0, stdout: byThread.stdout, stderr: "" });
 });
 
+test("query keeps run and tool identifiers in single text cells and filters by the stored run ID", async () => {
+  dir = mkdtempSync(join(tmpdir(), "action-log-cli-"));
+  const path = join(dir, "log.sqlite");
+  const record = {
+    at: "2026-11-01T10:00:00.000Z",
+    runId: "run  group\r\n\tone",
+    agent: "codex",
+    tool: "write\n\t\rpart\u00a0\u00a0two",
+    target: "docs/x",
+    result: "ok",
+  };
+  const log = openActionLog({ path });
+  const id = log.record(record);
+  log.close();
+
+  const query = ["query", "--path", path];
+  const exactRun = [...query, "--run", record.runId];
+  const raw = await run([...exactRun, "--json"]);
+  expect(raw.code).toBe(0);
+  expect(JSON.parse(raw.stdout)).toEqual({ ...record, id, threadId: null, snapshotId: null });
+
+  expect(await run([...query, "--run", "run  group one"])).toEqual({ code: 0, stdout: "", stderr: "" });
+  expect(await run(exactRun)).toEqual({
+    code: 0,
+    stdout: "2026-11-01T10:00:00.000Z\t-\trun  group one\tcodex\twrite part\u00a0\u00a0two\tdocs/x\tok\t-\n",
+    stderr: "",
+  });
+});
+
 test("query reports a missing file and a bad flag without creating a log", async () => {
   dir = mkdtempSync(join(tmpdir(), "action-log-cli-"));
   const path = join(dir, "missing.sqlite");
