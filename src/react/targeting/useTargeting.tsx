@@ -554,6 +554,7 @@ export function useTargeting<TTarget>({
    * arrive after the user already let go of Cmd, and the range must not drop.
    */
   const dragRef = useRef<{ modifier: boolean } | null>(null);
+  const rangeReleaseOwnsClick = useRef(false);
   /**
    * Live drag ring geometry: the current selection's bounding rect while a
    * MODIFIED drag is in progress and the selection is non-collapsed. Null
@@ -591,6 +592,7 @@ export function useTargeting<TTarget>({
     setSelectedElements(null);
     setDragRect(null);
     dragRef.current = null;
+    rangeReleaseOwnsClick.current = false;
   }, [active]);
 
   // A mouseup ANYWHERE ends the drag — the pointer may be released outside
@@ -685,6 +687,7 @@ export function useTargeting<TTarget>({
       const container = containerRef.current;
       const raw = event.target;
       if (!container || !(raw instanceof Node) || !container.contains(raw)) return;
+      rangeReleaseOwnsClick.current = false;
       // A fresh press starts a fresh potential drag. The modifier is sampled
       // NOW — holding Cmd when the drag starts is enough (see rangeModifier).
       dragRef.current = { modifier: rangeModifierHeld(rangeModifier, event) };
@@ -753,6 +756,11 @@ export function useTargeting<TTarget>({
   const handleClick = useCallback(
     (event: ReactMouseEvent<HTMLElement>) => {
       if (!active || !onTargetSelect) return;
+      if (event.detail > 0 && rangeReleaseOwnsClick.current) {
+        rangeReleaseOwnsClick.current = false;
+        event.preventDefault();
+        return;
+      }
       const container = containerRef.current;
       const raw = event.target;
       if (!container || !(raw instanceof HTMLElement) || !container.contains(raw)) {
@@ -770,7 +778,7 @@ export function useTargeting<TTarget>({
 
   // The shared tail of the mouseup/keyup paths: read the DOM selection,
   // validate it against the container and skip elements, and report it.
-  const emitRangeSelection = useCallback(() => {
+  const emitRangeSelection = useCallback((ownsClick: boolean) => {
     if (!active || !onRangeSelect) return;
     const container = containerRef.current;
     if (!container) return;
@@ -789,6 +797,8 @@ export function useTargeting<TTarget>({
     ) {
       return;
     }
+    // A handled mouse release can produce a click after the selection is cleared.
+    if (ownsClick) rangeReleaseOwnsClick.current = true;
     onRangeSelect({ range, text: selection.toString() });
     // Annotate mode annotates: once the range is reported (whether or not the
     // host pinned it), the native selection has served its purpose. Clearing
@@ -812,7 +822,7 @@ export function useTargeting<TTarget>({
       // at any point of the drag OR on this release — letting go of Cmd a
       // beat before the mouse must not drop the range.
       if (!drag?.modifier && !rangeModifierHeld(rangeModifier, event)) return;
-      emitRangeSelection();
+      emitRangeSelection(event.button === 0);
     },
     [active, rangeModifier, emitRangeSelection],
   );
@@ -822,7 +832,7 @@ export function useTargeting<TTarget>({
       if (!active) return;
       // Keyboard selections check the releasing keyup's modifier state.
       if (!rangeModifierHeld(rangeModifier, event)) return;
-      emitRangeSelection();
+      emitRangeSelection(false);
     },
     [active, rangeModifier, emitRangeSelection],
   );
@@ -842,7 +852,7 @@ export function useTargeting<TTarget>({
       dragRef.current = null;
       setDragRect((previous) => (previous === null ? previous : null));
       if (!drag.modifier && !rangeModifierHeld(rangeModifier, event)) return;
-      emitRangeSelection();
+      emitRangeSelection(event.button === 0);
     };
     doc.addEventListener("mouseup", completeDrag);
     return () => {
