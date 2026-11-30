@@ -405,6 +405,61 @@ it.each(["resolves", "rejects"] as const)(
   },
 );
 
+it.each(["resolves", "rejects"] as const)(
+  "blocks a second reply to the same annotation until the first %s",
+  async (outcome) => {
+    const first = Promise.withResolvers<void>();
+    const posted: string[] = [];
+    render(
+      <AnnotationPanel
+        annotations={[annotation()]}
+        selection={null}
+        targetKey={targetKey}
+        targetLabel={targetLabel}
+        onClearSelection={noop}
+        onAddAnnotation={asyncNoop}
+        onResolveAnnotation={asyncNoop}
+        onAddReply={async (_id, text) => {
+          posted.push(text);
+          if (posted.length === 1) await first.promise;
+        }}
+      />,
+    );
+    const openAndType = (value: string) => {
+      fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+      fireEvent.change(screen.getByRole("textbox"), { target: { value } });
+    };
+    const shortcut = () => fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter", metaKey: true });
+
+    try {
+      openAndType("First draft");
+      fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      openAndType("Replacement draft");
+
+      const submit = document.querySelector("[data-plannotator-reply-submit]")!;
+      fireEvent.click(submit);
+      shortcut();
+      expect(posted).toEqual(["First draft"]);
+      expect(submit.hasAttribute("disabled")).toBe(true);
+
+      await act(async () => {
+        if (outcome === "resolves") first.resolve();
+        else first.reject(new Error("Old draft failed"));
+      });
+      expect(screen.queryByDisplayValue("Replacement draft")).toBeTruthy();
+      expect(screen.queryByText("Old draft failed")).toBeNull();
+      expect(submit.hasAttribute("disabled")).toBe(false);
+
+      await act(async () => shortcut());
+      expect(posted).toEqual(["First draft", "Replacement draft"]);
+      expect(screen.queryByRole("textbox")).toBeNull();
+    } finally {
+      await act(async () => first.resolve());
+    }
+  },
+);
+
 it.each(["panel", "popover", "reply"] as const)(
   "%s submits only once when the keyboard shortcut repeats during posting",
   async (editor) => {

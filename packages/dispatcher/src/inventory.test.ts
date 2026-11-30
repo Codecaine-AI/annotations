@@ -5,7 +5,7 @@ import { FakeDocs } from "../test/fake-docs-server";
 import { useFakeT3 } from "../test/fake-t3";
 import { Dispatcher, MARKER } from "./dispatcher";
 import { DocsSource } from "./docs";
-import type { Annotation, SourceEvent } from "./source";
+import type { Annotation, Source, SourceEvent } from "./source";
 import { T3 } from "./t3";
 
 if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister();
@@ -134,5 +134,68 @@ test.each(["recover", "shutdown", "reconnect"] as const)("partial inventory on a
     await run;
     jest.useRealTimers();
     docs.stop();
+  }
+});
+
+test.each(["disconnect", "shutdown"] as const)("handles a held inventory read across %s", async (outcome) => {
+  const shutdown = new AbortController();
+  const disconnect = Promise.withResolvers<void>();
+  const reading = Promise.withResolvers<void>();
+  const releaseRead = Promise.withResolvers<void>();
+  const deleted = { id: "deleted", intent: "agent-request", status: "open", body: "Deleted request" };
+  const saved: Annotation = { id: "saved", intent: "agent-request", status: "open", body: "Saved request" };
+  const starts: string[] = [];
+  let deletedReads = 0;
+
+  const source: Source = {
+    surface: "docs",
+    t3Project: "/project",
+    async *events() {
+      yield { kind: "open" };
+      await disconnect.promise;
+    },
+    async targets() {
+      return ["deleted", ...Array.from({ length: 7 }, (_, index) => `empty-${index}`), "saved"];
+    },
+    async annotations(target) {
+      if (target === "deleted" && ++deletedReads === 1) {
+        reading.resolve();
+        await releaseRead.promise;
+        return [deleted];
+      }
+      return target === "saved" ? [saved] : [];
+    },
+    async title(target) { return target; },
+    async setThread(_target, _id, thread) { saved.thread = thread; },
+    async reply(_target, id, body) { (saved.replies ??= []).push({ id: `marker-${id}-${body}`, author: "system", body }); },
+    message(facts) { return facts.text; },
+  };
+  class RecordingT3 extends T3 {
+    override async list() { return []; }
+    override async start(_project: string, _title: string, text: string) {
+      starts.push(text);
+      return "saved-thread";
+    }
+  }
+  const dispatcher = new Dispatcher({ sources: [source], t3: new RecordingT3(), log: () => {} });
+  jest.useFakeTimers();
+  const run = dispatcher.run(shutdown.signal);
+  try {
+    await reading.promise;
+    if (outcome === "shutdown") shutdown.abort();
+    disconnect.resolve();
+    await nextTurn();
+    releaseRead.resolve();
+    await nextTurn();
+
+    expect(starts).toEqual(outcome === "disconnect" ? ["Saved request"] : []);
+    expect(saved.replies?.filter(({ body }) => body.startsWith(MARKER)).length ?? 0)
+      .toBe(outcome === "disconnect" ? 1 : 0);
+  } finally {
+    shutdown.abort();
+    disconnect.resolve();
+    releaseRead.resolve();
+    await run;
+    jest.useRealTimers();
   }
 });

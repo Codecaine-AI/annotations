@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import type { ResolvedTarget } from "../react/index";
-import { TARGETING_CSS, TargetingLayer } from "../react/index";
+import { TARGETING_CSS, TargetingLayer, useTargeting } from "../react/index";
 
 afterEach(() => {
   cleanup();
@@ -767,21 +768,56 @@ describe("TargetingLayer", () => {
   });
 });
 
-it.each(["fresh", "reused"] as const)("resizes the hover ring when the second element of a %s array changes", (mode) => {
+it("lets a host inspect a resolver result that mutates within the same hover anchor", () => {
+  const result: ResolvedTarget<string> = { elements: [], target: "", label: "Paragraph" };
+  function Host() {
+    const [inspected, setInspected] = useState("");
+    const { hoverTarget, containerRef, containerProps } = useTargeting({
+      active: true,
+      resolveTarget(element) {
+        if (!element.parentElement) return null;
+        result.elements[0] = element.parentElement;
+        result.target = element.id;
+        return result;
+      },
+    });
+    return (
+      <>
+        <button onClick={() => setInspected(hoverTarget?.target ?? "")}>Inspect</button>
+        <output>{inspected}</output>
+        <div ref={containerRef} {...containerProps}>
+          <p><span id="left">Left child</span><span id="right">Right child</span></p>
+        </div>
+      </>
+    );
+  }
+
+  render(<Host />);
+  const inspect = () => fireEvent.click(screen.getByRole("button", { name: "Inspect" }));
+  fireEvent.mouseMove(screen.getByText("Left child"));
+  inspect();
+  expect(screen.getByRole("status").textContent).toBe("left");
+  fireEvent.mouseMove(screen.getByText("Right child"));
+  inspect();
+  expect(screen.getByRole("status").textContent).toBe("right");
+});
+
+it.each(["fresh array", "reused array", "reused result"] as const)("resizes the hover ring when the second anchor changes with a %s", (mode) => {
   const sharedElements: HTMLElement[] = [];
   class Section {
     constructor(readonly elements: HTMLElement[]) {}
     get target() { return "section"; }
     get label() { return "Section"; }
   }
+  const sharedResult = new Section(sharedElements);
   render(
     <TargetingLayer
       active
       resolveTarget={(element) => {
-        const elements = mode === "reused" ? sharedElements : [];
+        const elements = mode === "fresh array" ? [] : sharedElements;
         elements[0] = screen.getByText("Heading");
         elements[1] = element;
-        return new Section(elements);
+        return mode === "reused result" ? sharedResult : new Section(elements);
       }}
     >
       <h2>Heading</h2>
