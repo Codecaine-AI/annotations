@@ -293,40 +293,33 @@ export function createAnnotationSchema<TTarget extends { kind: string }>(
               issues.push({ path: replyPath, message: "Annotation reply must be an object." });
               continue;
             }
-            if (!isId(rawReply.id)) {
-              repliesValid = false;
+            const { id, author, body, createdAt } = rawReply;
+            const validId = isId(id);
+            const validAuthor = typeof author === "string" && author.length > 0;
+            const validBody = typeof body === "string";
+            const validCreatedAt = typeof createdAt === "string";
+            if (validId && validAuthor && validBody && validCreatedAt) {
+              collected.push({ id, author, body, createdAt });
+              continue;
+            }
+
+            repliesValid = false;
+            if (!validId) {
               issues.push({ path: `${replyPath}.id`, message: "Annotation reply requires a valid id." });
             }
-            if (typeof rawReply.author !== "string" || rawReply.author.length === 0) {
-              repliesValid = false;
+            if (!validAuthor) {
               issues.push({
                 path: `${replyPath}.author`,
                 message: "Annotation reply author must be a non-empty string.",
               });
             }
-            if (typeof rawReply.body !== "string") {
-              repliesValid = false;
+            if (!validBody) {
               issues.push({ path: `${replyPath}.body`, message: "Annotation reply body must be a string." });
             }
-            if (typeof rawReply.createdAt !== "string") {
-              repliesValid = false;
+            if (!validCreatedAt) {
               issues.push({
                 path: `${replyPath}.createdAt`,
                 message: "Annotation reply createdAt must be a string.",
-              });
-            }
-            if (
-              isId(rawReply.id) &&
-              typeof rawReply.author === "string" &&
-              rawReply.author.length > 0 &&
-              typeof rawReply.body === "string" &&
-              typeof rawReply.createdAt === "string"
-            ) {
-              collected.push({
-                id: rawReply.id,
-                author: rawReply.author,
-                body: rawReply.body,
-                createdAt: rawReply.createdAt,
               });
             }
           }
