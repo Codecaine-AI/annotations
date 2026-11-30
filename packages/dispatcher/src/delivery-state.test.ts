@@ -57,3 +57,33 @@ test.each([
   });
   expect(state).toMatchObject({ kind: "in-flight", threadId });
 });
+
+const titleWithDeliveryCursor = "Delivery: reply r1. Completed after a dispatcher restart: Setup · docs";
+
+test.each([
+  {
+    marker: "Sent to T3 thread",
+    expected: { kind: "idle" },
+  },
+  {
+    marker: "Sending to T3 thread",
+    expected: {
+      kind: "in-flight",
+      delivery: { kind: "created", delivered: "request", text: "Update the guide.\n\nFirst reply\n\nSecond reply" },
+      threadId: "saved-thread",
+    },
+  },
+])("uses marker position for cursorless $marker even when its title names a reply", ({ marker, expected }) => {
+  const state = deliveryState({
+    id: "a1",
+    intent: "agent-request",
+    status: "open",
+    body: "Update the guide.",
+    replies: [
+      { id: "r1", author: "ford", body: "First reply" },
+      { id: "r2", author: "ford", body: "Second reply" },
+      { id: "m1", author: "system", body: `${marker} "${titleWithDeliveryCursor}" (t3-thread://v1/saved-thread).` },
+    ],
+  });
+  expect(state).toEqual(expected);
+});
