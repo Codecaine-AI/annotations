@@ -28,12 +28,13 @@ export type Delivery = { kind: "created" | "replied"; text: string; delivered: s
  */
 export type DeliveryState =
   | { kind: "idle" }
-  | { kind: "in-flight"; delivery: Delivery; threadId: string | null }
+  | { kind: "in-flight"; delivery: Delivery; threadId: string | null; threadTitle?: string }
   | { kind: "pending"; delivery: Delivery };
 
-type Marker = { state: "sending" | "sent"; delivered: string | null; threadId: string | null; index: number };
+type Marker = { state: "sending" | "sent"; delivered: string | null; threadId: string | null; threadTitle: string | null; index: number };
 
-const THREAD_IN_MARKER = /^(?:Sent|Sending) to T3 thread ".*" \(t3-thread:\/\/v1\/([^)\s]+)\)\.$/s;
+const THREAD_IN_MARKER = /^(?:Sent|Sending) to T3 thread "(.*)" \(t3-thread:\/\/v1\/([^)\s]+)\)\.$/s;
+const NEW_THREAD_IN_MARKER = /^Sending to T3 as a new thread "(.*)"\.$/s;
 const DELIVERY_IN_MARKER = /Delivery: (request|reply (\S+?))\.(?=$| Completed after a dispatcher restart:)/g;
 const RECOVERY_NOTE = " Completed after a dispatcher restart: the thread already had this turn.";
 
@@ -43,13 +44,15 @@ function parseMarker(reply: AnnotationReply, index: number): Marker | null {
   if (!state) return null;
   // A cursorless marker ends at its thread link, even if its title contains delivery text.
   const body = reply.body.trimEnd();
-  const cursorlessThread = THREAD_IN_MARKER.exec(body)?.[1];
-  if (cursorlessThread) return { state, delivered: null, threadId: cursorlessThread, index };
+  const cursorlessThreadId = THREAD_IN_MARKER.exec(body)?.[2];
+  if (cursorlessThreadId) return { state, delivered: null, threadId: cursorlessThreadId, threadTitle: null, index };
 
   const delivery = Array.from(reply.body.matchAll(DELIVERY_IN_MARKER)).at(-1);
   const delivered = delivery ? (delivery[1] === "request" ? "request" : (delivery[2] ?? null)) : null;
   const header = body.slice(0, delivery?.index).trimEnd();
-  return { state, delivered, threadId: THREAD_IN_MARKER.exec(header)?.[1] ?? null, index };
+  const existing = THREAD_IN_MARKER.exec(header);
+  const threadTitle = existing?.[1] ?? NEW_THREAD_IN_MARKER.exec(header)?.[1] ?? null;
+  return { state, delivered, threadId: existing?.[2] ?? null, threadTitle, index };
 }
 
 /** The index in `replies` through which `marker` says everything is delivered. A marker with no delivery (an old format) covers the replies before it. */
@@ -121,7 +124,12 @@ export function deliveryState(annotation: Annotation): DeliveryState {
   const from = lastSent ? deliveredIndex(replies, lastSent) : -1;
   if (sending) {
     const text = deliveryText(kind, annotation, humanReplies(replies, from, deliveredIndex(replies, sending)));
-    return { kind: "in-flight", delivery: { kind, text, delivered: sending.delivered ?? "request" }, threadId: sending.threadId };
+    return {
+      kind: "in-flight",
+      delivery: { kind, text, delivered: sending.delivered ?? "request" },
+      threadId: sending.threadId,
+      ...(sending.threadTitle === null ? {} : { threadTitle: sending.threadTitle }),
+    };
   }
   const fresh = humanReplies(replies, from, replies.length - 1);
   if (fresh.length === 0 && kind === "replied") return idle;
@@ -370,7 +378,7 @@ export class Dispatcher {
       case "idle":
         return;
       case "in-flight":
-        await this.complete({ item, annotations, annotation, delivery: state.delivery, threadId: state.threadId });
+        await this.complete({ item, annotations, annotation, state });
         // A reply that landed while the delivery was in flight is pending now, so look again.
         this.enqueue(item);
         return;
@@ -389,25 +397,32 @@ export class Dispatcher {
   }
 
   /** Finishes a delivery whose `Sending` marker is on the annotation: the T3 call unless the thread already has the turn, then the studio writes. */
-  private async complete(step: { item: Target; annotations: Annotation[]; annotation: Annotation; delivery: Delivery; threadId: string | null }): Promise<void> {
-    const { item, annotations, annotation, delivery, threadId } = step;
+  private async complete(step: { item: Target; annotations: Annotation[]; annotation: Annotation; state: Extract<DeliveryState, { kind: "in-flight" }> }): Promise<void> {
+    const { item, annotations, annotation, state } = step;
+    const { delivery, threadId, threadTitle: savedTitle } = state;
     const attempt = this.attempts.get(keyOf(item));
     const own = attempt?.delivered === delivery.delivered ? attempt : null;
     const title = await item.source.title(item.target);
     const finish = (handoff: Handoff) => this.deliver({ item, annotation, title, delivery, handoff });
     if (own?.accepted) return finish({ kind: "accepted", threadId: own.accepted });
-    const live = await this.liveThread(item.source, item.target, annotations, title);
-    if (!own) {
-      // An earlier process wrote the marker and stopped before or after the T3 call. The thread named
-      // on the marker, or the one a new-thread start made, holds the turn only if the call landed.
-      // With `own`, this process saw its call fail, so the turn goes out now.
-      const wanted = turnHeader(this.facts(item, title, delivery));
+    const suffix = threadTitle(item.source.surface, "");
+    const originalTitle = savedTitle?.endsWith(suffix) ? savedTitle.slice(0, -suffix.length) : title;
+    const facts = this.facts(item, originalTitle, delivery);
+    const expected = own ? undefined : {
+      title: threadTitle(item.source.surface, originalTitle),
+      message: item.source.message(facts),
+    };
+    const live = await this.liveThread(item.source, item.target, annotations, title, expected);
+    if (expected) {
+      // The marker predates the T3 call. Only a saved turn can confirm the call landed.
+      const wanted = turnHeader(facts);
       for (const candidate of new Set([threadId, live])) {
         if (!candidate) continue;
         const turns = await this.deps.t3.userTurns(candidate);
         const landed = turns !== "gone" && turns.some((turn) => {
+          if (turn === expected.message) return true;
           const header = turnHeaderLines(turn);
-          return wanted.every((line) => header.includes(line));
+          return wanted.every((line, index) => header[index] === line);
         });
         if (landed) return finish({ kind: "recovered", threadId: candidate });
       }
@@ -453,7 +468,9 @@ export class Dispatcher {
    * with the target's thread title, surface suffix included, that holds a
    * turn naming the target.
    */
-  private async liveThread(source: Source, target: string, annotations: Annotation[], title: string): Promise<string | null> {
+  private async liveThread(
+    source: Source, target: string, annotations: Annotation[], title: string, expected?: { title: string; message: string },
+  ): Promise<string | null> {
     const newest = annotations
       .filter((item) => item.thread)
       .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0]?.thread;
@@ -462,12 +479,18 @@ export class Dispatcher {
       this.deps.log(`[${source.surface}] thread ${newest.id} is gone`);
     }
     const wanted = threadTitle(source.surface, title);
+    let fallback: string | null = null;
     for (const thread of await this.deps.t3.list(source.t3Project)) {
-      if (thread.title !== wanted) continue;
+      if (thread.title !== wanted && thread.title !== expected?.title) continue;
       const turns = await this.deps.t3.userTurns(thread.threadId);
-      if (turns !== "gone" && turns.some((turn) => turnHeaderLines(turn).includes(targetLine(target)))) return thread.threadId;
+      if (turns === "gone") continue;
+      if (expected && turns.includes(expected.message)) return thread.threadId;
+      if (thread.title === wanted && !fallback && turns.some((turn) => turnHeaderLines(turn).includes(targetLine(target)))) {
+        if (!expected) return thread.threadId;
+        fallback = thread.threadId;
+      }
     }
-    return null;
+    return fallback;
   }
 }
 

@@ -74,16 +74,44 @@ const REQUEST_LINE = "Request:";
 export const REQUEST_DELIMITER = `\n${REQUEST_LINE}\n`;
 
 const REPLY_INSTRUCTIONS = 'Replies with author "agent" stay in the studio and are not sent back to this thread. A human reply on the annotation reaches this thread as a new message.';
-const TURN_INTRO = /^(?:Call (?:canvas|docs|prompts)_capabilities first [^\n]*|Load the (?:canvas|docs-system|prompt-kit) skill before you start\.)\n\nA human (?:filed a request|replied) on the (?:board|docs page|prompt) "/;
+const THREAD_ID_INSTRUCTIONS = "If your harness does not set T3CODE_THREAD_ID (Codex does not), pass this thread's id as thread_id to canvas_open, docs_begin or prompts_begin, so the action log joins your edits to this thread.";
+const TURN_INTRO = /^(?:Call (?:canvas|docs|prompts)_capabilities first [^\n]*|Load the (?:canvas|docs-system|prompt-kit) skill before you start\.)\n\nA human (?:filed a request|replied) on the (board|docs page|prompt) "/;
+const TURN_GUIDANCE = new Map([
+  ["board", /" \(([^\n]+)\)\.\nOpen the board with canvas_open [^\n]*\n/g],
+  ["docs page", /" \(([^\n]+)\)\.\nRead the page with the docs MCP tools,[^\n]*\n(?:To reply, [^\n]*\nWhen the request is done, [^\n]*\n)?/g],
+  ["prompt", /" \(([^\n]+)\)\.\nFind the prompt with prompts_discover[^\n]*\n/g],
+]);
+const HEADER = /^(Annotation: [^\n]+\nTarget: [^\n]+\nDelivery: [^\n]+)(?=\n|$)/;
+const TURN_BOUNDARY = `\n${REPLY_INSTRUCTIONS}\n${THREAD_ID_INSTRUCTIONS}\n\n`;
+const TURN_LOCATION = /^(?:Page: [^\n]+|Board: [^\n]+(?:\nFile: [^\n]+)?|Prompt: [^\n]+(?:\nProject root: [^\n]+)?)$/;
 
-/** Reads metadata from saved turns, including older turns with a plain header. */
+/** Reads the identity from a single complete formatter boundary, or a plain historical header. */
 export function turnHeaderLines(turn: string): string[] {
-  // The formatted title can contain the request delimiter. The instructions
-  // after it mark the start of the tail that holds the metadata and body.
-  const instructions = TURN_INTRO.test(turn) ? turn.indexOf(`\n${REPLY_INSTRUCTIONS}\n`) : -1;
-  const start = instructions < 0 ? 0 : instructions + REPLY_INSTRUCTIONS.length + 2;
-  const end = turn.indexOf(REQUEST_DELIMITER, start);
-  return turn.slice(start, end < 0 ? turn.length : end).split("\n");
+  const intro = TURN_INTRO.exec(turn);
+  if (!intro) return HEADER.exec(turn)?.[1]?.split("\n") ?? [];
+
+  const guidance = TURN_GUIDANCE.get(intro[1] ?? "");
+  if (!guidance) return [];
+  const afterIntro = turn.slice(intro[0].length);
+  let header: string[] = [];
+  // A title or body can quote even a complete boundary. Without the exact
+  // expected turn, multiple valid interpretations cannot identify a delivery.
+  for (const closing of afterIntro.matchAll(guidance)) {
+    const target = closing[1];
+    if (!target) continue;
+    const boundary = closing.index + closing[0].length - 1;
+    if (!afterIntro.startsWith(TURN_BOUNDARY, boundary)) continue;
+    const tail = afterIntro.slice(boundary + TURN_BOUNDARY.length);
+    const end = tail.indexOf(REQUEST_DELIMITER);
+    if (end < 0) continue;
+    const identity = HEADER.exec(tail)?.[1];
+    if (!identity || !TURN_LOCATION.test(tail.slice(identity.length + 1, end))) continue;
+    const fields = identity.split("\n");
+    if (fields[1] !== targetLine(target)) continue;
+    if (header.length) return [];
+    header = fields;
+  }
+  return header;
 }
 
 /** The message line that names the target. With the thread title's surface suffix, it is how the dispatcher finds a target's thread in T3. */
@@ -100,7 +128,7 @@ export function turnHeader(facts: Pick<RequestFacts, "annotationId" | "target" |
 export function messageTail(facts: RequestFacts, where: string[]): string[] {
   return [
     REPLY_INSTRUCTIONS,
-    "If your harness does not set T3CODE_THREAD_ID (Codex does not), pass this thread's id as thread_id to canvas_open, docs_begin or prompts_begin, so the action log joins your edits to this thread.",
+    THREAD_ID_INSTRUCTIONS,
     "",
     ...turnHeader(facts),
     ...where,
