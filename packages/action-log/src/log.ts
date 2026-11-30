@@ -91,11 +91,42 @@ export function identityFromEnv(env: NodeJS.ProcessEnv = process.env): Identity 
   return { threadId: env.T3CODE_THREAD_ID || null, agent: env.AI_AGENT || null };
 }
 
-export class ActionLog {
-  private constructor(
+class ActionLogReader {
+  constructor(
     readonly path: string,
-    private readonly db: Database,
+    protected readonly db: Database,
   ) {}
+
+  /** Records matching every given filter, oldest first, at most `limit` rows (default `QUERY_LIMIT`). */
+  query(filter: Query = {}): StoredRecord[] {
+    const limit = filter.limit ?? QUERY_LIMIT;
+    if (!Number.isInteger(limit) || limit < 1) throw new Error(`limit must be a positive whole number, got ${String(filter.limit)}`);
+    const where: string[] = [];
+    const params: (string | number)[] = [];
+    if (filter.threadId !== undefined) { where.push("thread_id = ?"); params.push(filter.threadId); }
+    if (filter.target !== undefined) { where.push("target = ?"); params.push(filter.target); }
+    if (filter.runId !== undefined) { where.push("run_id = ?"); params.push(filter.runId); }
+    if (filter.since !== undefined) { where.push("at >= ?"); params.push(iso(filter.since)); }
+    if (filter.until !== undefined) { where.push("at < ?"); params.push(iso(filter.until)); }
+    params.push(limit);
+    const sql = `SELECT * FROM actions${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY at, id LIMIT ?`;
+    return this.db.query<Row, (string | number)[]>(sql).all(...params).map(fromRow);
+  }
+
+  close(): void {
+    this.db.close();
+  }
+}
+
+/** Opens an existing log for queries, using its current schema and journal mode. */
+export function openActionLogReadOnly(path: string): ActionLogReader {
+  return new ActionLogReader(path, new Database(path, { readonly: true, strict: true }));
+}
+
+export class ActionLog extends ActionLogReader {
+  private constructor(path: string, db: Database) {
+    super(path, db);
+  }
 
   /** Opens the log, creating the folder, the file and the schema when missing. */
   static open(options: { path?: string } = {}): ActionLog {
@@ -133,26 +164,6 @@ export class ActionLog {
     this.db.run("INSERT OR IGNORE INTO run_threads (run_id, thread_id, bound_at) VALUES (?, ?, ?)", [runId, threadId, new Date().toISOString()]);
     const bound = this.db.query<{ thread_id: string }, [string]>("SELECT thread_id FROM run_threads WHERE run_id = ?").get(runId);
     return bound!.thread_id;
-  }
-
-  /** Records matching every given filter, oldest first, at most `limit` rows (default `QUERY_LIMIT`). */
-  query(filter: Query = {}): StoredRecord[] {
-    const limit = filter.limit ?? QUERY_LIMIT;
-    if (!Number.isInteger(limit) || limit < 1) throw new Error(`limit must be a positive whole number, got ${String(filter.limit)}`);
-    const where: string[] = [];
-    const params: (string | number)[] = [];
-    if (filter.threadId !== undefined) { where.push("thread_id = ?"); params.push(filter.threadId); }
-    if (filter.target !== undefined) { where.push("target = ?"); params.push(filter.target); }
-    if (filter.runId !== undefined) { where.push("run_id = ?"); params.push(filter.runId); }
-    if (filter.since !== undefined) { where.push("at >= ?"); params.push(iso(filter.since)); }
-    if (filter.until !== undefined) { where.push("at < ?"); params.push(iso(filter.until)); }
-    params.push(limit);
-    const sql = `SELECT * FROM actions${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY at, id LIMIT ?`;
-    return this.db.query<Row, (string | number)[]>(sql).all(...params).map(fromRow);
-  }
-
-  close(): void {
-    this.db.close();
   }
 }
 
