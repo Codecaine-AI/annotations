@@ -411,6 +411,32 @@ describe("TargetingLayer", () => {
     expect(cleared).toBe(1);
   });
 
+  it("selects only the range on a same-element drag and allows the next point click", () => {
+    const selections: Array<[string, string]> = [];
+    render(
+      <Surface
+        onRangeSelect={({ text }) => selections.push(["range", text])}
+        onTargetSelect={({ target }) => selections.push(["point", target.blockId])}
+      />,
+    );
+
+    const paragraph = screen.getByText("First paragraph");
+    const text = paragraph.firstChild;
+    const selection = window.getSelection();
+    if (!selection || !(text instanceof Text)) throw new Error("Missing paragraph selection");
+
+    fireEvent.mouseDown(paragraph);
+    selection.setBaseAndExtent(text, 0, text, 5);
+    fireEvent.mouseUp(paragraph);
+    fireEvent.click(paragraph, { detail: 1 });
+    expect(selections).toEqual([["range", "First"]]);
+
+    fireEvent.mouseDown(paragraph);
+    fireEvent.mouseUp(paragraph);
+    fireEvent.click(paragraph, { detail: 1 });
+    expect(selections).toEqual([["range", "First"], ["point", "p1"]]);
+  });
+
   it("hides the native selection highlight via injected CSS while targeting is active", () => {
     expect(TARGETING_CSS).toContain('[data-annotation-targeting="true"] ::selection');
     expect(TARGETING_CSS).toContain("background: transparent");
