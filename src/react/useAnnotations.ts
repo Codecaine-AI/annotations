@@ -156,7 +156,7 @@ export function useAnnotations<TTarget>({
   const { body, setBody, intent, setIntent, error } = draft;
 
   const submit = async () => {
-    if (!target) return;
+    if (target == null) return;
     await draft.submit();
   };
 
