@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Annotation } from "../core/index";
-import { AnnotationPanel } from "../react/index";
+import { AnnotationComposerPopover, AnnotationPanel } from "../react/index";
 
 afterEach(() => {
   cleanup();
@@ -402,5 +402,49 @@ it.each(["resolves", "rejects"] as const)(
 
     expect(screen.queryByDisplayValue("Second draft")).toBeTruthy();
     expect(screen.queryByDisplayValue("Second draft")?.closest("[data-plannotator-reply-composer]")?.textContent).not.toContain("First reply failed");
+  },
+);
+
+it.each(["panel", "popover", "reply"] as const)(
+  "%s submits only once when the keyboard shortcut repeats during posting",
+  async (editor) => {
+    let submissions = 0;
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const post = () => { submissions++; return pending; };
+    const anchor = document.body.appendChild(document.createElement("span"));
+    const view = (isSubmitting: boolean) => editor === "popover" ? (
+      <AnnotationComposerPopover anchorElements={[anchor]} targetLabel="Block p1"
+        onSubmit={post} onCancel={noop} isSubmitting={isSubmitting} />
+    ) : (
+      <AnnotationPanel
+        annotations={[annotation()]}
+        selection={editor === "panel" ? { target: annotation().target } : null}
+        targetKey={targetKey}
+        targetLabel={targetLabel}
+        onClearSelection={noop}
+        onAddAnnotation={post}
+        onResolveAnnotation={asyncNoop}
+        onAddReply={post}
+        isSubmitting={isSubmitting}
+      />
+    );
+
+    try {
+      const ui = render(view(false));
+      if (editor === "reply") fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+      const draft = screen.getByRole("textbox");
+      fireEvent.change(draft, { target: { value: "Ready to send" } });
+      const shortcut = () => fireEvent.keyDown(draft, { key: "Enter", ctrlKey: true });
+      shortcut();
+      if (editor !== "reply") ui.rerender(view(true));
+      const submit = screen.getByRole("button", { name: editor === "reply" ? "Replying..." : "Posting..." });
+      expect(submit.hasAttribute("disabled")).toBe(true);
+      shortcut();
+      expect(submissions).toBe(1);
+    } finally {
+      await act(async () => finish());
+      anchor.remove();
+    }
   },
 );
