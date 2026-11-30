@@ -1,5 +1,5 @@
 import type { Surface } from "./config";
-import { DISPATCHER_ACTOR, REQUEST_DELIMITER, targetLine, turnHeader, type Annotation, type AnnotationReply, type RequestFacts, type Source } from "./source";
+import { DISPATCHER_ACTOR, targetLine, turnHeader, turnHeaderLines, type Annotation, type AnnotationReply, type RequestFacts, type Source } from "./source";
 import type { T3 } from "./t3";
 
 /** Completion marker: the turn is in the thread and the annotation records which replies it carried. */
@@ -405,7 +405,10 @@ export class Dispatcher {
       for (const candidate of new Set([threadId, live])) {
         if (!candidate) continue;
         const turns = await this.deps.t3.userTurns(candidate);
-        const landed = turns !== "gone" && turns.some((turn) => wanted.every((line) => headerOf(turn).includes(line)));
+        const landed = turns !== "gone" && turns.some((turn) => {
+          const header = turnHeaderLines(turn);
+          return wanted.every((line) => header.includes(line));
+        });
         if (landed) return finish({ kind: "recovered", threadId: candidate });
       }
     }
@@ -462,15 +465,10 @@ export class Dispatcher {
     for (const thread of await this.deps.t3.list(source.t3Project)) {
       if (thread.title !== wanted) continue;
       const turns = await this.deps.t3.userTurns(thread.threadId);
-      if (turns !== "gone" && turns.some((turn) => headerOf(turn).includes(targetLine(target)))) return thread.threadId;
+      if (turns !== "gone" && turns.some((turn) => turnHeaderLines(turn).includes(targetLine(target)))) return thread.threadId;
     }
     return null;
   }
-}
-
-/** A dispatcher turn's lines before `Request:`, so request text that copies a header line matches nothing. */
-function headerOf(turn: string): string[] {
-  return (turn.split(REQUEST_DELIMITER)[0] ?? "").split("\n");
 }
 
 function message(error: unknown): string {

@@ -73,6 +73,19 @@ const REQUEST_LINE = "Request:";
 /** The exact separator between dispatcher turn metadata and the request body, including historical turns. */
 export const REQUEST_DELIMITER = `\n${REQUEST_LINE}\n`;
 
+const REPLY_INSTRUCTIONS = 'Replies with author "agent" stay in the studio and are not sent back to this thread. A human reply on the annotation reaches this thread as a new message.';
+const TURN_INTRO = /^(?:Call (?:canvas|docs|prompts)_capabilities first [^\n]*|Load the (?:canvas|docs-system|prompt-kit) skill before you start\.)\n\nA human (?:filed a request|replied) on the (?:board|docs page|prompt) "/;
+
+/** Reads metadata from saved turns, including older turns with a plain header. */
+export function turnHeaderLines(turn: string): string[] {
+  // The formatted title can contain the request delimiter. The instructions
+  // after it mark the start of the tail that holds the metadata and body.
+  const instructions = TURN_INTRO.test(turn) ? turn.indexOf(`\n${REPLY_INSTRUCTIONS}\n`) : -1;
+  const start = instructions < 0 ? 0 : instructions + REPLY_INSTRUCTIONS.length + 2;
+  const end = turn.indexOf(REQUEST_DELIMITER, start);
+  return turn.slice(start, end < 0 ? turn.length : end).split("\n");
+}
+
 /** The message line that names the target. With the thread title's surface suffix, it is how the dispatcher finds a target's thread in T3. */
 export function targetLine(target: string): string {
   return `Target: ${target}`;
@@ -86,7 +99,7 @@ export function turnHeader(facts: Pick<RequestFacts, "annotationId" | "target" |
 /** The lines every thread message ends with. */
 export function messageTail(facts: RequestFacts, where: string[]): string[] {
   return [
-    "Replies with author \"agent\" stay in the studio and are not sent back to this thread. A human reply on the annotation reaches this thread as a new message.",
+    REPLY_INSTRUCTIONS,
     "If your harness does not set T3CODE_THREAD_ID (Codex does not), pass this thread's id as thread_id to canvas_open, docs_begin or prompts_begin, so the action log joins your edits to this thread.",
     "",
     ...turnHeader(facts),
