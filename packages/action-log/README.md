@@ -126,6 +126,31 @@ log.query({ runId, limit: 100 }); // limit defaults to 1000 and must be a positi
 Every `StoredRecord.threadId` is the resolved thread: the record's own, else
 the run's binding, else null.
 
+### Read an existing log
+
+```ts
+import { openActionLogReadOnly } from "@codecaine-ai/action-log";
+
+const reader = openActionLogReadOnly("/path/to/action-log.sqlite");
+try {
+  const records = reader.query({ target: "canvases/payments-flow" });
+  console.log(records);
+} finally {
+  reader.close();
+}
+```
+
+`query()` uses the same filters and ordering described above. `close()`
+releases the SQLite connection. Opening a missing database throws and leaves
+the file absent. The reader uses the existing schema and journal mode without
+running migrations.
+
+The reader uses SQLite's normal locking. Each query can see new commits from a
+live writer in the write-ahead log (WAL). When you query a closed WAL database
+with no sidecar files, SQLite must be able to create `-wal` and `-shm` in the
+database directory. The query can fail if that directory is read-only. SQLite
+can leave the sidecar files in place after `close()`.
+
 ## CLI
 
 ```sh
