@@ -176,7 +176,7 @@ function parseFrame(frame: string): unknown {
     if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
   }
   if (eventType) return undefined;
-  const text = data.join("\n");
+  const text = data.join("\n").trimStart();
   if (!text.startsWith("{")) return undefined;
   try {
     return JSON.parse(text) as unknown;

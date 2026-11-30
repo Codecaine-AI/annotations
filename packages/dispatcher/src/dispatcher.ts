@@ -232,42 +232,50 @@ export class Dispatcher {
   /** Retries inventory while this connection owns the scan. Each reconnect starts a fresh inventory. */
   private async scanOnConnect(source: Source, signal: AbortSignal): Promise<void> {
     let delay = Math.min(this.retryMs, MAX_RETRY_MS);
+    let pending: string[] | undefined;
     while (!signal.aborted) {
       try {
-        await this.scan(source);
-        return;
+        pending ??= await source.targets();
+        pending = await this.scanTargets(source, pending, signal);
+        if (pending.length === 0) return;
       } catch (error) {
         if (signal.aborted) return;
         this.deps.log(`[${source.surface}] scan failed, retry in ${delay}ms: ${message(error)}`);
-        await sleep(delay, signal);
-        delay = Math.min(delay * 2, MAX_RETRY_MS);
       }
+      if (signal.aborted) return;
+      await sleep(delay, signal);
+      delay = Math.min(delay * 2, MAX_RETRY_MS);
     }
   }
 
-  /** Enqueues every annotation with work, across the source's targets. */
-  async scan(source: Source): Promise<void> {
-    const targets = await source.targets();
+  /** Enqueues pending work and returns only the targets whose reads failed. */
+  private async scanTargets(source: Source, targets: string[], signal: AbortSignal): Promise<string[]> {
+    const failed: string[] = [];
     let found = 0;
     const pool = 8;
-    for (let index = 0; index < targets.length; index += pool) {
+    for (let index = 0; index < targets.length && !signal.aborted; index += pool) {
       // One unreadable target must not hide the targets after it.
       const counts = await Promise.all(
         targets.slice(index, index + pool).map((target) =>
-          this.checkTarget(source, target).catch((error) => {
-            this.deps.log(`[${source.surface}] scan ${target} failed: ${message(error)}`);
+          this.checkTarget(source, target, signal).catch((error) => {
+            if (!signal.aborted) {
+              failed.push(target);
+              this.deps.log(`[${source.surface}] scan ${target} failed: ${message(error)}`);
+            }
             return 0;
           }),
         ),
       );
       found += counts.reduce((sum, count) => sum + count, 0);
     }
-    this.deps.log(`[${source.surface}] scan done: ${targets.length} targets, ${found} pending`);
+    if (!signal.aborted) this.deps.log(`[${source.surface}] scan done: ${targets.length} targets, ${found} pending`);
+    return failed;
   }
 
   /** Enqueues the target's annotations with a pending or in-flight delivery and returns how many there were. */
-  private async checkTarget(source: Source, target: string): Promise<number> {
+  private async checkTarget(source: Source, target: string, signal?: AbortSignal): Promise<number> {
     const annotations = await source.annotations(target);
+    if (signal?.aborted) return 0;
     let found = 0;
     for (const annotation of annotations) {
       if (deliveryState(annotation).kind === "idle") continue;
