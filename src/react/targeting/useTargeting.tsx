@@ -543,7 +543,11 @@ export function useTargeting<TTarget>({
   suppressHover,
 }: TargetingOptions<TTarget>): Targeting<TTarget> {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [hoverTarget, setHoverTarget] = useState<ResolvedTarget<TTarget> | null>(null);
+  const [hover, setHover] = useState<{
+    result: ResolvedTarget<TTarget>;
+    elements: HTMLElement[];
+    label: string;
+  } | null>(null);
   const [selectedElements, setSelectedElements] = useState<HTMLElement[] | null>(null);
   const [hoverRect, setHoverRect] = useState<OverlayRect | null>(null);
   const [selectedRect, setSelectedRect] = useState<OverlayRect | null>(null);
@@ -566,15 +570,15 @@ export function useTargeting<TTarget>({
     ? `${DEFAULT_SKIP_SELECTOR}, ${skipSelector}`
     : DEFAULT_SKIP_SELECTOR;
 
-  const hoverTargetRef = useRef(hoverTarget);
-  hoverTargetRef.current = hoverTarget;
+  const hoverRef = useRef(hover);
+  hoverRef.current = hover;
   const selectedElementsRef = useRef(selectedElements);
   selectedElementsRef.current = selectedElements;
 
   const measure = useCallback(() => {
     const container = containerRef.current;
     if (!container) return;
-    const hover = hoverTargetRef.current;
+    const hover = hoverRef.current;
     const nextHoverRect = hover ? measureUnionRect(hover.elements, container) : null;
     setHoverRect((previous) => (rectsEqual(previous, nextHoverRect) ? previous : nextHoverRect));
     const selected = selectedElementsRef.current;
@@ -588,7 +592,7 @@ export function useTargeting<TTarget>({
   // Deactivation drops every piece of transient state.
   useEffect(() => {
     if (active) return;
-    setHoverTarget(null);
+    setHover(null);
     setSelectedElements(null);
     setDragRect(null);
     dragRef.current = null;
@@ -622,7 +626,7 @@ export function useTargeting<TTarget>({
   // Hover suppression (host composer open) drops any lingering hover state.
   useEffect(() => {
     if (!suppressHover) return;
-    setHoverTarget((previous) => (previous === null ? previous : null));
+    setHover((previous) => (previous === null ? previous : null));
   }, [suppressHover]);
 
   // Controlled selected ring: re-resolve on mount, on resolver change and on
@@ -647,7 +651,7 @@ export function useTargeting<TTarget>({
     measure();
     const raf = requestAnimationFrame(measure);
     return () => cancelAnimationFrame(raf);
-  }, [active, hoverTarget, selectedElements, measure]);
+  }, [active, hover, selectedElements, measure]);
 
   // Geometry: track window resize/scroll plus the container and every
   // scrolling ancestor (passive, rAF-coalesced). The container listener is
@@ -718,7 +722,7 @@ export function useTargeting<TTarget>({
           const rect = measureSelectionRect(window.getSelection(), container);
           if (rect) {
             setDragRect((previous) => (rectsEqual(previous, rect) ? previous : rect));
-            if (hoverTargetRef.current) setHoverTarget(null);
+            if (hoverRef.current) setHover(null);
             return;
           }
           setDragRect((previous) => (previous === null ? previous : null));
@@ -731,32 +735,26 @@ export function useTargeting<TTarget>({
         return;
       }
       if (raw.closest(mergedSkipSelector)) {
-        if (hoverTargetRef.current) setHoverTarget(null);
+        if (hoverRef.current) setHover(null);
         return;
       }
       const resolved = resolveTarget(raw);
-      if (!resolved || resolved.elements.length === 0) {
-        if (hoverTargetRef.current) setHoverTarget(null);
+      const elements = resolved?.elements;
+      if (!resolved || !elements?.length) {
+        if (hoverRef.current) setHover(null);
         return;
       }
-      // Identical resolution (same elements and label) must not
-      // re-set state — mousemove fires constantly.
-      const current = hoverTargetRef.current;
-      if (
-        current &&
-        current.label === resolved.label &&
-        current.elements.length === resolved.elements.length &&
-        current.elements.every((element, index) => element === resolved.elements[index])
-      ) {
-        return;
-      }
-      setHoverTarget({ elements: [...resolved.elements], label: resolved.label, target: resolved.target });
+      const label = resolved.label;
+      const current = hoverRef.current;
+      if (current && current.label === label && sameElementList(current.elements, elements)) return;
+      // Keep the host's result live while the ring uses an owned layout snapshot.
+      setHover({ result: resolved, elements: [...elements], label });
     },
     [active, suppressHover, mergedSkipSelector, resolveTarget, rangeModifier, onRangeSelect],
   );
 
   const handleMouseLeave = useCallback(() => {
-    if (hoverTargetRef.current) setHoverTarget(null);
+    if (hoverRef.current) setHover(null);
   }, []);
 
   const handleClick = useCallback(
@@ -881,7 +879,7 @@ export function useTargeting<TTarget>({
   const overlays: ReactNode = active ? (
     <>
       <style data-annotation-ui="style">{TARGETING_CSS}</style>
-      {!suppressHover && !dragRect && hoverTarget && hoverRect ? (
+      {!suppressHover && !dragRect && hover && hoverRect ? (
         <>
           <div
             data-annotation-ui="hover-ring"
@@ -906,7 +904,7 @@ export function useTargeting<TTarget>({
             }}
           >
             <span className="inline-block max-w-[280px] overflow-hidden text-ellipsis whitespace-nowrap rounded-sm border bg-popover px-1.5 py-0.5 text-xs text-popover-foreground shadow-sm">
-              {hoverTarget.label}
+              {hover.label}
             </span>
           </div>
         </>
@@ -959,7 +957,7 @@ export function useTargeting<TTarget>({
       onMouseUp: handleMouseUp,
       onKeyUp: handleKeyUp,
     },
-    hoverTarget,
+    hoverTarget: hover?.result ?? null,
     overlays,
   };
 }

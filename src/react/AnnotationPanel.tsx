@@ -159,13 +159,15 @@ export function AnnotationPanel<TTarget>({
   const [replyingId, setReplyingId] = useState<string | null>(null);
   const [replyBody, setReplyBody] = useState("");
   const [replyError, setReplyError] = useState<string | null>(null);
-  const [replySubmitting, setReplySubmitting] = useState(false);
+  const [pendingReplyIds, setPendingReplyIds] = useState<ReadonlySet<string>>(() => new Set());
+  const replySubmitting = replyingId !== null && pendingReplyIds.has(replyingId);
 
   const replySession = useRef(0);
+  // A write outlives its draft and must block a second submission before React renders.
+  const pendingReplies = useRef(new Set<string>());
 
   const openReply = (annotationId: string) => {
     replySession.current += 1;
-    setReplySubmitting(false);
     setReplyingId(annotationId);
     setReplyBody("");
     setReplyError(null);
@@ -173,19 +175,19 @@ export function AnnotationPanel<TTarget>({
 
   const closeReply = () => {
     replySession.current += 1;
-    setReplySubmitting(false);
     setReplyingId(null);
     setReplyBody("");
     setReplyError(null);
   };
 
   const submitReply = async (annotationId: string) => {
-    if (!onAddReply) return;
+    if (!onAddReply || pendingReplies.current.has(annotationId)) return;
     const trimmed = replyBody.trim();
     if (!trimmed) return;
     setReplyError(null);
     const session = replySession.current;
-    setReplySubmitting(true);
+    pendingReplies.current.add(annotationId);
+    setPendingReplyIds(new Set(pendingReplies.current));
     try {
       await onAddReply(annotationId, trimmed);
       if (session === replySession.current) closeReply();
@@ -195,7 +197,8 @@ export function AnnotationPanel<TTarget>({
         replySubmitError instanceof Error ? replySubmitError.message : "Failed to add reply.",
       );
     } finally {
-      if (session === replySession.current) setReplySubmitting(false);
+      pendingReplies.current.delete(annotationId);
+      setPendingReplyIds(new Set(pendingReplies.current));
     }
   };
 
@@ -437,7 +440,7 @@ export function AnnotationPanel<TTarget>({
                             onKeyDown={(event) => {
                               if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
                                 event.preventDefault();
-                                if (!replySubmitting) void submitReply(annotation.id);
+                                void submitReply(annotation.id);
                               }
                             }}
                             rows={2}

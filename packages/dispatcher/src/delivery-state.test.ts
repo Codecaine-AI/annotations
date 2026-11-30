@@ -29,6 +29,33 @@ test("a historical recovered delivery leaves later human replies pending", () =>
   expect(state).toMatchObject({ kind: "pending", delivery: { delivered: "r2", text: "Still pending" } });
 });
 
+test.each(["", " ", "\r\n", " \n"])("a saved delivery cursor leaves the next reply pending with suffix %j", (suffix) => {
+  const delivered = { id: "r1", author: "ford", body: "Already sent" };
+  const pending = { id: "r2", author: "ford", body: "Still pending" };
+  const body = sentMarker("Setup · docs", "saved-thread", delivered.id, false) + suffix;
+  const state = deliveryState({
+    id: "a1", intent: "agent-request", status: "open", body: "Initial request",
+    replies: [delivered, pending, { id: "m1", author: "system", body }],
+  });
+  expect(state).toEqual({ kind: "pending", delivery: { kind: "replied", delivered: "r2", text: "Still pending" } });
+});
+
+test("a padded in-flight cursor keeps its thread link and leaves later replies out of the turn", () => {
+  const state = deliveryState({
+    id: "a1", intent: "agent-request", status: "open", body: "Initial request",
+    replies: [
+      { id: "r1.2", author: "ford", body: "First reply" },
+      { id: "r3", author: "ford", body: "Next reply" },
+      { id: "m1", author: "system", body: sendingMarker("Setup · docs", "saved-thread", "r1.2") + " \r\n" },
+    ],
+  });
+  expect(state).toEqual({
+    kind: "in-flight",
+    delivery: { kind: "created", delivered: "r1.2", text: "Initial request\n\nFirst reply" },
+    threadId: "saved-thread",
+  });
+});
+
 const titleWithThreadLink = 'See (t3-thread://v1/related-thread) and " (t3-thread://v1/quoted-thread). Delivery: request. Completed after a dispatcher restart:\nSetup · docs';
 
 test.each([

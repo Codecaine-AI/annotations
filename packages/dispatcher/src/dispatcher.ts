@@ -46,7 +46,7 @@ function parseMarker(reply: AnnotationReply, index: number): Marker | null {
   const cursorlessThread = THREAD_IN_MARKER.exec(body)?.[1];
   if (cursorlessThread) return { state, delivered: null, threadId: cursorlessThread, index };
 
-  const delivery = Array.from(reply.body.matchAll(DELIVERY_IN_MARKER)).at(-1);
+  const delivery = Array.from(body.matchAll(DELIVERY_IN_MARKER)).at(-1);
   const delivered = delivery ? (delivery[1] === "request" ? "request" : (delivery[2] ?? null)) : null;
   const header = body.slice(0, delivery?.index).trimEnd();
   return { state, delivered, threadId: THREAD_IN_MARKER.exec(header)?.[1] ?? null, index };
@@ -199,13 +199,13 @@ export class Dispatcher {
     let downs = 0;
     while (!signal.aborted) {
       const connection = new AbortController();
-      const scanSignal = AbortSignal.any([signal, connection.signal]);
+      const retrySignal = AbortSignal.any([signal, connection.signal]);
       try {
         for await (const event of source.events(signal)) {
           if (event.kind === "open") {
             downs = 0;
             log("stream open");
-            void this.scanOnConnect(source, scanSignal);
+            void this.scanOnConnect(source, signal, retrySignal);
             continue;
           }
           if (event.kind === "touched") {
@@ -229,21 +229,23 @@ export class Dispatcher {
     }
   }
 
-  /** Retries inventory while this connection owns the scan. Each reconnect starts a fresh inventory. */
-  private async scanOnConnect(source: Source, signal: AbortSignal): Promise<void> {
+  /** Finishes the initial inventory even if the stream closes. Only the active connection retries failed reads. */
+  private async scanOnConnect(source: Source, runSignal: AbortSignal, retrySignal: AbortSignal): Promise<void> {
+    let scanSignal = runSignal;
     let delay = Math.min(this.retryMs, MAX_RETRY_MS);
     let pending: string[] | undefined;
-    while (!signal.aborted) {
+    while (!scanSignal.aborted) {
       try {
         pending ??= await source.targets();
-        pending = await this.scanTargets(source, pending, signal);
+        pending = await this.scanTargets(source, pending, scanSignal);
         if (pending.length === 0) return;
       } catch (error) {
-        if (signal.aborted) return;
+        if (retrySignal.aborted) return;
         this.deps.log(`[${source.surface}] scan failed, retry in ${delay}ms: ${message(error)}`);
       }
-      if (signal.aborted) return;
-      await sleep(delay, signal);
+      if (retrySignal.aborted) return;
+      await sleep(delay, retrySignal);
+      scanSignal = retrySignal;
       delay = Math.min(delay * 2, MAX_RETRY_MS);
     }
   }
