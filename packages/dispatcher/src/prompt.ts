@@ -31,8 +31,6 @@ type Discovery = { projects?: { root: string; prompts: { title: string; target: 
 export class PromptSource implements Source {
   readonly surface = "prompt";
   private service: Service | null = null;
-  /** The single event awaiting catalog confirmation if the stream has to reconnect. */
-  private pending: Extract<SourceEvent, { kind: "annotation" }> | null = null;
   private catalog = new Map<string, CatalogEntry>();
 
   constructor(
@@ -99,6 +97,11 @@ export class PromptSource implements Source {
   }
 
   async annotations(target: string): Promise<Annotation[]> {
+    if (!this.catalog.has(target)) {
+      if (!this.inWorkspace(target)) return [];
+      await this.discover();
+      if (!this.catalog.has(target)) return [];
+    }
     return (await this.request<{ annotations: Annotation[] }>("GET", await this.route(target))).annotations;
   }
 
@@ -116,13 +119,6 @@ export class PromptSource implements Source {
 
   async *events(signal: AbortSignal): AsyncGenerator<SourceEvent> {
     const { url, token } = await this.connect();
-    if (this.pending) {
-      await this.discover(signal);
-      signal.throwIfAborted();
-      const event = this.pending;
-      this.pending = null;
-      if (this.catalog.has(event.target)) yield event;
-    }
     for await (const payload of sseJson(`${url}/api/events`, "/api/events", { authorization: `Bearer ${token}` }, signal)) {
       if (payload === null) {
         yield { kind: "open" };
@@ -135,17 +131,14 @@ export class PromptSource implements Source {
       // so a path outside the workspace is dropped before any request.
       if (!this.catalog.has(target)) {
         if (!this.inWorkspace(target)) continue;
-        this.pending = annotation;
         try {
           await this.discover(signal);
+          if (!this.catalog.has(target)) continue;
         } catch {
-          // Retry once on this stream. A second failure uses the dispatcher’s reconnect backoff.
+          // Queue the event. Its annotation read will retry discovery with the
+          // dispatcher's per-annotation backoff while the stream stays available.
           signal.throwIfAborted();
-          await this.discover(signal);
         }
-        signal.throwIfAborted();
-        this.pending = null;
-        if (!this.catalog.has(target)) continue;
       }
       yield annotation;
     }
