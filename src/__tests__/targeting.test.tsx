@@ -660,3 +660,42 @@ describe("TargetingLayer", () => {
     expect(calls).toBe(0);
   });
 });
+
+it.each(["fresh", "reused"] as const)("resizes the hover ring when the second element of a %s array changes", (mode) => {
+  const sharedElements: HTMLElement[] = [];
+  class Section {
+    constructor(readonly elements: HTMLElement[]) {}
+    get target() { return "section"; }
+    get label() { return "Section"; }
+  }
+  render(
+    <TargetingLayer
+      active
+      resolveTarget={(element) => {
+        const elements = mode === "reused" ? sharedElements : [];
+        elements[0] = screen.getByText("Heading");
+        elements[1] = element;
+        return new Section(elements);
+      }}
+    >
+      <h2>Heading</h2>
+      <p>Near paragraph</p>
+      <p>Far paragraph</p>
+    </TargetingLayer>,
+  );
+  const heading = screen.getByText("Heading");
+  const near = screen.getByText("Near paragraph");
+  const far = screen.getByText("Far paragraph");
+  heading.getBoundingClientRect = () => new DOMRect(0, 0, 80, 10);
+  near.getBoundingClientRect = () => new DOMRect(0, 20, 80, 10);
+  far.getBoundingClientRect = () => new DOMRect(0, 40, 80, 10);
+
+  const ringHeight = () => parseFloat(document.querySelector<HTMLElement>(
+    '[data-annotation-ui="hover-ring"]',
+  )!.style.height);
+  fireEvent.mouseMove(near);
+  expect(hoverChip()?.textContent).toBe("Section");
+  const nearHeight = ringHeight();
+  fireEvent.mouseMove(far);
+  expect(ringHeight() - nearHeight).toBe(20);
+});
