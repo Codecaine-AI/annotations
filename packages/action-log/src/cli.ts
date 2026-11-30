@@ -7,6 +7,7 @@
 import { existsSync } from "node:fs";
 
 import { defaultPath, openActionLog, type Query, type StoredRecord } from "./log";
+import { isValidQueryLimit } from "./query-limit";
 
 const USAGE = `Usage: action-log query [--thread ID] [--target PATH] [--run ID] [--since ISO] [--until ISO] [--limit N] [--json] [--path FILE]
   Default file: ${defaultPath()} (CODECAINE_ACTION_LOG overrides)`;
@@ -30,7 +31,7 @@ export function parseArgs(argv: string[]): { filter: Query; json: boolean; path:
   if (flags.has("until")) filter.until = flags.get("until");
   if (flags.has("limit")) {
     const limit = Number(flags.get("limit"));
-    if (!Number.isInteger(limit) || limit < 1) throw new Error("--limit needs a positive whole number");
+    if (!isValidQueryLimit(limit)) throw new Error("--limit needs a positive whole number");
     filter.limit = limit;
   }
   for (const name of flags.keys()) {

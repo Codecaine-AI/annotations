@@ -16,6 +16,7 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { isValidQueryLimit } from "./query-limit";
 import { migrate } from "./schema";
 
 export type ActionRecord = {
@@ -100,7 +101,7 @@ class ActionLogReader {
   /** Records matching every given filter, oldest first, at most `limit` rows (default `QUERY_LIMIT`). */
   query(filter: Query = {}): StoredRecord[] {
     const limit = filter.limit ?? QUERY_LIMIT;
-    if (!Number.isInteger(limit) || limit < 1) throw new Error(`limit must be a positive whole number, got ${String(filter.limit)}`);
+    if (!isValidQueryLimit(limit)) throw new Error(`limit must be a positive whole number, got ${String(filter.limit)}`);
     const where: string[] = [];
     const params: (string | number)[] = [];
     if (filter.threadId !== undefined) { where.push("thread_id = ?"); params.push(filter.threadId); }
