@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from "bun:test";
+import { useEffect } from "react";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { useAnnotations } from "../react/index";
 
@@ -38,3 +39,22 @@ it.each(["runAgent", "undoPatch"] as const)(
     expect(busy()).toBe(false);
   },
 );
+
+it("keeps busy-state observers idle when only the composer draft changes", () => {
+  let notifications = 0;
+  const { result } = renderHook(() => {
+    const annotations = useAnnotations({
+      target: null,
+      onAddAnnotation: async () => {},
+      onResolveAnnotation: async () => {},
+      onClearSelection: () => {},
+    });
+    useEffect(() => {
+      notifications++;
+    }, [annotations.runningAgentIds, annotations.undoingPatchIds]);
+    return annotations;
+  });
+  const before = notifications;
+  act(() => result.current.setBody("draft"));
+  expect(notifications).toBe(before);
+});
