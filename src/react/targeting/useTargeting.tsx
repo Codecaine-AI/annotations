@@ -741,7 +741,7 @@ export function useTargeting<TTarget>({
       ) {
         return;
       }
-      setHoverTarget({ ...resolved, elements: [...resolved.elements] });
+      setHoverTarget({ elements: [...resolved.elements], label: resolved.label, target: resolved.target });
     },
     [active, suppressHover, mergedSkipSelector, resolveTarget, rangeModifier, onRangeSelect],
   );
