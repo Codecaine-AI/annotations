@@ -33,7 +33,7 @@ export type DeliveryState =
 
 type Marker = { state: "sending" | "sent"; delivered: string | null; threadId: string | null; index: number };
 
-const THREAD_IN_MARKER = /\(t3-thread:\/\/v1\/([^)\s]+)\)/;
+const THREAD_IN_MARKER = /^(?:Sent|Sending) to T3 thread ".*" \(t3-thread:\/\/v1\/([^)\s]+)\)\.$/s;
 const DELIVERY_IN_MARKER = /Delivery: (request|reply (\S+?))\.(?=$| Completed after a dispatcher restart:)/g;
 const RECOVERY_NOTE = " Completed after a dispatcher restart: the thread already had this turn.";
 
@@ -41,9 +41,15 @@ function parseMarker(reply: AnnotationReply, index: number): Marker | null {
   if (roleOf(reply.author) !== "system") return null;
   const state = reply.body.startsWith(MARKER) ? "sent" : reply.body.startsWith(SENDING_MARKER) ? "sending" : null;
   if (!state) return null;
+  // A cursorless marker ends at its thread link, even if its title contains delivery text.
+  const body = reply.body.trimEnd();
+  const cursorlessThread = THREAD_IN_MARKER.exec(body)?.[1];
+  if (cursorlessThread) return { state, delivered: null, threadId: cursorlessThread, index };
+
   const delivery = Array.from(reply.body.matchAll(DELIVERY_IN_MARKER)).at(-1);
   const delivered = delivery ? (delivery[1] === "request" ? "request" : (delivery[2] ?? null)) : null;
-  return { state, delivered, threadId: THREAD_IN_MARKER.exec(reply.body)?.[1] ?? null, index };
+  const header = body.slice(0, delivery?.index).trimEnd();
+  return { state, delivered, threadId: THREAD_IN_MARKER.exec(header)?.[1] ?? null, index };
 }
 
 /** The index in `replies` through which `marker` says everything is delivered. A marker with no delivery (an old format) covers the replies before it. */
