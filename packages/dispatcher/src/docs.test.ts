@@ -333,6 +333,70 @@ test("after a restart, a saved turn for a title containing the request delimiter
   expect(sentMarkers(request.id)[0]?.body).toContain("the thread already had this turn");
 });
 
+test.each([
+  { scenario: "a quoted introduction followed by body-only metadata", recovered: false },
+  { scenario: "a saved title quoting the reply instructions", recovered: true },
+  { scenario: "a different request with copied metadata inside its title", recovered: false },
+  { scenario: "an unbound saved turn after a title with a complete formatter quote was renamed", recovered: true },
+  { scenario: "a plain historical header", recovered: true },
+  { scenario: "a historical header below the request delimiter", recovered: false },
+] as const)("restart recovery checks $scenario", async ({ scenario, recovered }) => {
+  await stop();
+  const target = "guides/recovery-quote";
+  const page = { title: "Guide", annotations: [] };
+  fake.pages.set(target, page);
+  const text = "Add a recovery example";
+  const request = fake.seed(target, { body: text, intent: "agent-request", author: "ford" });
+  const source = new DocsSource(async () => ({ url: fake.url }), PROJECT);
+  const facts = { kind: "created", title: page.title, annotationId: request.id, target, delivered: "request", text } as const;
+  const header = `Annotation: ${request.id}\nTarget: ${target}\nDelivery: request`;
+  const instructions = 'Replies with author "agent" stay in the studio and are not sent back to this thread. A human reply on the annotation reaches this thread as a new message.';
+  const quote = `${instructions}\n\n${header}\nRequest:\nQuoted text`;
+  let savedTurn: string;
+  switch (scenario) {
+    case "a quoted introduction followed by body-only metadata":
+      savedTurn = `${source.message(facts).split("\n").slice(0, 3).join("\n")}\nRequest:\n${quote}`;
+      break;
+    case "a saved title quoting the reply instructions":
+      page.title = `Guide\nRequest:\n${instructions}\nPart two\nRequest:\nPart three`;
+      savedTurn = source.message({ ...facts, title: page.title });
+      break;
+    case "a different request with copied metadata inside its title":
+      page.title = `Guide\nRequest:\n${quote}\nPart two`;
+      savedTurn = source.message({ ...facts, title: page.title, annotationId: "another-request" });
+      break;
+    case "an unbound saved turn after a title with a complete formatter quote was renamed": {
+      const template = source.message({ ...facts, title: "Title seed", annotationId: "another-request" });
+      page.title = `Guide${template.slice(template.indexOf("Title seed") + "Title seed".length)}`;
+      savedTurn = source.message({ ...facts, title: page.title });
+      break;
+    }
+    case "a plain historical header":
+      savedTurn = `${header}\nRequest:\nOriginal wording`;
+      break;
+    case "a historical header below the request delimiter":
+      savedTurn = `Historical turn\nRequest:\n${header}`;
+      break;
+  }
+  const threadId = `saved-${request.id}`;
+  const title = threadTitle("docs", page.title);
+  const threadsFile = join(state, "threads.json");
+  const threads: unknown[] = existsSync(threadsFile) ? JSON.parse(readFileSync(threadsFile, "utf8")) : [];
+  const saved = { threadId, title, status: "completed", messages: [{ role: "user", text: savedTurn }] };
+  writeFileSync(threadsFile, JSON.stringify([saved, ...threads]));
+  const renamed = scenario === "an unbound saved turn after a title with a complete formatter quote was renamed";
+  if (renamed) page.title = "Renamed guide";
+  else request.thread = { id: threadId };
+  fake.inject(target, request.id, sendingMarker(title, renamed ? null : threadId, "request"), "system");
+
+  stop = await startDispatcher();
+  await fake.whenever(() => sentMarkers(request.id).length === 1);
+
+  expect(turnsFor(request.id).map((call) => call.args.slice(1, 3))).toEqual(recovered ? [] : [["send", threadId]]);
+  expect(fake.annotation(request.id).thread?.id).toBe(threadId);
+  expect(sentMarkers(request.id)[0]?.body.includes("the thread already had this turn")).toBe(recovered);
+});
+
 test("two pages with the same title each get their own thread", async () => {
   const first = await fake.file(TWIN_PAGE, "Rename the steps", "ford");
   await fake.whenever(() => sentMarkers(first.id).length === 1);
