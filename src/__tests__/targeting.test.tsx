@@ -663,6 +663,11 @@ describe("TargetingLayer", () => {
 
 it.each(["fresh", "reused"] as const)("resizes the hover ring when the second element of a %s array changes", (mode) => {
   const sharedElements: HTMLElement[] = [];
+  class Section {
+    constructor(readonly elements: HTMLElement[]) {}
+    get target() { return "section"; }
+    get label() { return "Section"; }
+  }
   render(
     <TargetingLayer
       active
@@ -670,7 +675,7 @@ it.each(["fresh", "reused"] as const)("resizes the hover ring when the second el
         const elements = mode === "reused" ? sharedElements : [];
         elements[0] = screen.getByText("Heading");
         elements[1] = element;
-        return { elements, label: "Section", target: "section" };
+        return new Section(elements);
       }}
     >
       <h2>Heading</h2>
@@ -689,6 +694,7 @@ it.each(["fresh", "reused"] as const)("resizes the hover ring when the second el
     '[data-annotation-ui="hover-ring"]',
   )!.style.height);
   fireEvent.mouseMove(near);
+  expect(hoverChip()?.textContent).toBe("Section");
   const nearHeight = ringHeight();
   fireEvent.mouseMove(far);
   expect(ringHeight() - nearHeight).toBe(20);
