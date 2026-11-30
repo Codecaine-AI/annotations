@@ -260,6 +260,21 @@ describe("createAnnotationSchema — replies", () => {
     }
   });
 
+  it("reports a non-string reply author", () => {
+    const result = schema.validateDocument({
+      schemaVersion: 1,
+      annotations: [annotation({ replies: [reply({ author: null })] })],
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      issues: [{
+        path: "$.annotations[0].replies[0].author",
+        message: "Annotation reply author must be a non-empty string.",
+      }],
+    });
+  });
+
   it("rejects non-object replies entries", () => {
     const result = schema.validateDocument({
       schemaVersion: 1,

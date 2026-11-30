@@ -1,0 +1,27 @@
+#!/bin/sh
+if [ "$1" != thread ] || [ "$2" != show ]; then
+  exit 2
+fi
+case "$3" in
+  missing)
+    printf 'Thread NOT FOUND\n'
+    exit 1
+    ;;
+  deleted)
+    printf 'Thread is no longer available.\n' >&2
+    exit 1
+    ;;
+  unavailable)
+    printf 'T3 server unavailable\n' >&2
+    exit 7
+    ;;
+  active)
+    printf 'Previous status: not found\n' >&2
+    case "$6" in
+      0) printf '{"messages":[]}\n' ;;
+      100000) printf '{"messages":[{"role":"user","text":"First request"},{"role":"assistant","text":"Reply"},{"role":"user","text":"Follow-up"}]}\n' ;;
+      *) exit 2 ;;
+    esac
+    ;;
+  *) exit 2 ;;
+esac
