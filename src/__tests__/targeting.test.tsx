@@ -661,15 +661,17 @@ describe("TargetingLayer", () => {
   });
 });
 
-it("resizes the hover ring when the second element of a target changes", () => {
+it.each(["fresh", "reused"] as const)("resizes the hover ring when the second element of a %s array changes", (mode) => {
+  const sharedElements: HTMLElement[] = [];
   render(
     <TargetingLayer
       active
-      resolveTarget={(element) => ({
-        elements: [screen.getByText("Heading"), element],
-        label: "Section",
-        target: "section",
-      })}
+      resolveTarget={(element) => {
+        const elements = mode === "reused" ? sharedElements : [];
+        elements[0] = screen.getByText("Heading");
+        elements[1] = element;
+        return { elements, label: "Section", target: "section" };
+      }}
     >
       <h2>Heading</h2>
       <p>Near paragraph</p>
