@@ -1,5 +1,6 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,6 +11,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister();
 
 import { identityFromEnv, openActionLog, type ActionLog, QUERY_LIMIT, RESULT_LIMIT } from "./log";
+import { openActionLogReadOnly } from "./index";
 import { SCHEMA_VERSION } from "./schema";
 
 const THREAD_A = "f571f4c5-f879-4ca0-86e6-9e56c3555765";
@@ -129,4 +131,50 @@ test("a result longer than the limit is cut, and a record without its identity f
 test("identityFromEnv reads the thread id Claude Code under T3 Code exports, and finds none under Codex", () => {
   expect(identityFromEnv({ T3CODE_THREAD_ID: THREAD_A, AI_AGENT: "claude-code_2-1-316_harness" })).toEqual({ threadId: THREAD_A, agent: "claude-code_2-1-316_harness" });
   expect(identityFromEnv({ HOME: "/Users/Ford", PATH: "/usr/bin" })).toEqual({ threadId: null, agent: null });
+});
+
+test("reads a rollback-journal log without migrating it or changing its bytes", () => {
+  const path = tempPath();
+  const writer = openActionLog({ path });
+  writer.record({ runId: "run-r", agent: "codex", tool: "docs_read", target: BOARD, result: "ok", at: T0 });
+  writer.close();
+
+  const fixture = new Database(path);
+  expect(fixture.query("PRAGMA journal_mode = DELETE").get()).toEqual({ journal_mode: "delete" });
+  fixture.exec("DROP TABLE migrations");
+  fixture.close();
+  const before = readFileSync(path);
+
+  const reader = openActionLogReadOnly(path);
+  try {
+    expect(reader.query({ target: BOARD }).map(row => row.tool)).toEqual(["docs_read"]);
+  } finally {
+    reader.close();
+  }
+
+  const check = new Database(path, { readonly: true });
+  try {
+    expect(check.query("PRAGMA journal_mode").get()).toEqual({ journal_mode: "delete" });
+  } finally {
+    check.close();
+  }
+  expect(readFileSync(path).equals(before)).toBe(true);
+});
+
+test("reads new committed WAL frames while the writer is open", () => {
+  const writer = openTemp();
+  const reader = openActionLogReadOnly(writer.path);
+  try {
+    expect(reader.query()).toEqual([]);
+    writer.record({ runId: "run-w", agent: "codex", tool: "docs_write", target: BOARD, result: "ok", at: T0 });
+    expect(reader.query().map(row => row.tool)).toEqual(["docs_write"]);
+  } finally {
+    reader.close();
+  }
+});
+
+test("opening a missing log for reading leaves the file absent", () => {
+  const path = tempPath();
+  expect(() => openActionLogReadOnly(path)).toThrow();
+  expect(existsSync(path)).toBe(false);
 });
