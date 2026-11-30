@@ -131,6 +131,20 @@ export function useComposerDraft({
   return { body, setBody, intent, setIntent, error, submit };
 }
 
+function usePendingIds() {
+  const [counts, setCounts] = useState(new Map<string, number>());
+  const change = (id: string, delta: 1 | -1) => {
+    setCounts((previous) => {
+      const next = new Map(previous);
+      const count = (previous.get(id) ?? 0) + delta;
+      if (count > 0) next.set(id, count);
+      else next.delete(id);
+      return next;
+    });
+  };
+  return [new Set(counts.keys()), change] as const;
+}
+
 export function useAnnotations<TTarget>({
   target,
   defaultIntent = "note",
@@ -140,8 +154,8 @@ export function useAnnotations<TTarget>({
   onRunAgent,
   onUndoPatch,
 }: UseAnnotationsOptions<TTarget>): UseAnnotationsResult {
-  const [runningAgentIds, setRunningAgentIds] = useState<Set<string>>(new Set());
-  const [undoingPatchIds, setUndoingPatchIds] = useState<Set<string>>(new Set());
+  const [runningAgentIds, changeRunning] = usePendingIds();
+  const [undoingPatchIds, changeUndoing] = usePendingIds();
   const [undonePatchIds, setUndonePatchIds] = useState<Set<string>>(new Set());
   const [agentErrors, setAgentErrors] = useState<Record<string, string>>({});
 
@@ -166,7 +180,7 @@ export function useAnnotations<TTarget>({
 
   const runAgent = async (annotationId: string) => {
     if (!onRunAgent) return;
-    setRunningAgentIds((prev) => new Set(prev).add(annotationId));
+    changeRunning(annotationId, 1);
     setAgentErrors((prev) => {
       const next = { ...prev };
       delete next[annotationId];
@@ -183,17 +197,13 @@ export function useAnnotations<TTarget>({
         [annotationId]: runError instanceof Error ? runError.message : "Failed to run agent.",
       }));
     } finally {
-      setRunningAgentIds((prev) => {
-        const next = new Set(prev);
-        next.delete(annotationId);
-        return next;
-      });
+      changeRunning(annotationId, -1);
     }
   };
 
   const undoPatch = async (annotationId: string, patchId: string, changedIds?: string[]) => {
     if (!onUndoPatch) return;
-    setUndoingPatchIds((prev) => new Set(prev).add(annotationId));
+    changeUndoing(annotationId, 1);
     setAgentErrors((prev) => {
       const next = { ...prev };
       delete next[annotationId];
@@ -212,11 +222,7 @@ export function useAnnotations<TTarget>({
         [annotationId]: undoError instanceof Error ? undoError.message : "Failed to undo patch.",
       }));
     } finally {
-      setUndoingPatchIds((prev) => {
-        const next = new Set(prev);
-        next.delete(annotationId);
-        return next;
-      });
+      changeUndoing(annotationId, -1);
     }
   };
 

@@ -10,7 +10,7 @@ it.each(["runAgent", "undoPatch"] as const)(
     const pending: (() => void)[] = [];
     const host = async () => {
       await new Promise<void>((resolve) => pending.push(resolve));
-return { ok: true as const, summary: "Applied", patchId: "patch", changedIds: [] };
+      return { ok: true as const, summary: "Applied", patchId: "patch", changedIds: [] };
     };
     const { result } = renderHook(() => useAnnotations({
       target: null,
