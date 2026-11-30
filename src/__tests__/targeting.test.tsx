@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { createPortal } from "react-dom";
 import type { ResolvedTarget } from "../react/index";
 import { TARGETING_CSS, TargetingLayer } from "../react/index";
 
@@ -409,6 +410,111 @@ describe("TargetingLayer", () => {
       window.getSelection = originalGetSelection;
     }
     expect(cleared).toBe(1);
+  });
+
+  it("selects only the range on a same-element drag and allows the next point click", () => {
+    const selections: Array<[string, string]> = [];
+    render(
+      <Surface
+        onRangeSelect={({ text }) => selections.push(["range", text])}
+        onTargetSelect={({ target }) => selections.push(["point", target.blockId])}
+      />,
+    );
+
+    const paragraph = screen.getByText("First paragraph");
+    const text = paragraph.firstChild;
+    const selection = window.getSelection();
+    if (!selection || !(text instanceof Text)) throw new Error("Missing paragraph selection");
+
+    fireEvent.mouseDown(paragraph);
+    selection.setBaseAndExtent(text, 0, text, 5);
+    fireEvent.mouseUp(paragraph);
+    fireEvent.click(paragraph, { detail: 1 });
+    expect(selections).toEqual([["range", "First"]]);
+
+    fireEvent.mouseDown(paragraph);
+    fireEvent.mouseUp(paragraph);
+    fireEvent.click(paragraph, { detail: 1 });
+    expect(selections).toEqual([["range", "First"], ["point", "p1"]]);
+  });
+
+  it.each([
+    ["mouse", "outside"],
+    ["touch", "outside"],
+    ["mouse", "inside"],
+    ["touch", "inside"],
+  ])("selects a fresh %s activation after a drag releases %s the layer", (input, release) => {
+    const selections: string[] = [];
+    render(
+      <TargetingLayer
+        active
+        resolveTarget={resolveTarget}
+        onRangeSelect={({ text }) => selections.push(text)}
+        onTargetSelect={({ target }) => selections.push(target.blockId)}
+      >
+        <p>Drag here</p>
+        <p data-testblock="next" onMouseDown={(event) => event.stopPropagation()}>
+          Next target
+        </p>
+      </TargetingLayer>,
+    );
+
+    const paragraph = screen.getByText("Drag here");
+    const text = paragraph.firstChild;
+    const selection = window.getSelection();
+    if (!selection || !(text instanceof Text)) throw new Error("Missing paragraph selection");
+
+    fireEvent.mouseDown(paragraph);
+    selection.setBaseAndExtent(text, 0, text, 4);
+    const releaseTarget = release === "outside" ? document.body : paragraph;
+    fireEvent.mouseUp(releaseTarget);
+    // The layer never sees the drag's companion click.
+    if (release === "inside") {
+      paragraph.addEventListener("click", (event) => event.stopPropagation(), { once: true });
+    }
+    fireEvent.click(releaseTarget, { detail: 1 });
+    expect(selections).toEqual(["Drag"]);
+
+    const next = screen.getByText("Next target");
+    fireEvent.pointerDown(next, { pointerType: input, button: 0 });
+    if (input === "mouse") fireEvent.mouseDown(next);
+    fireEvent.pointerUp(next, { pointerType: input, button: 0 });
+    if (input === "mouse") fireEvent.mouseUp(next);
+    fireEvent.click(next, { detail: 1 });
+    expect(selections).toEqual(["Drag", "next"]);
+  });
+
+  it("allows a portal link's default action after a drag releases outside the layer", () => {
+    const ranges: string[] = [];
+    render(
+      <TargetingLayer
+        active
+        resolveTarget={resolveTarget}
+        onRangeSelect={({ text }) => ranges.push(text)}
+        onTargetSelect={() => { throw new Error("Portal link selected as a point"); }}
+      >
+        <p>Drag here</p>
+        {createPortal(<a href="#destination">Portal link</a>, document.body)}
+      </TargetingLayer>,
+    );
+
+    const paragraph = screen.getByText("Drag here");
+    const text = paragraph.firstChild;
+    const selection = window.getSelection();
+    if (!selection || !(text instanceof Text)) throw new Error("Missing paragraph selection");
+
+    fireEvent.mouseDown(paragraph);
+    selection.setBaseAndExtent(text, 0, text, 4);
+    fireEvent.mouseUp(document.body);
+    fireEvent.click(document.body, { detail: 1 });
+    expect(ranges).toEqual(["Drag"]);
+
+    const link = screen.getByRole("link", { name: "Portal link" });
+    fireEvent.pointerDown(link, { pointerType: "mouse", button: 0 });
+    fireEvent.mouseDown(link);
+    fireEvent.pointerUp(link, { pointerType: "mouse", button: 0 });
+    fireEvent.mouseUp(link);
+    expect(fireEvent.click(link, { detail: 1 })).toBe(true);
   });
 
   it("hides the native selection highlight via injected CSS while targeting is active", () => {
