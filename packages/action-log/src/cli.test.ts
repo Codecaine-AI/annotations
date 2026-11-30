@@ -47,6 +47,9 @@ test("query prints one line per record, filtered by thread, target or time, and 
 
   const all = await run(["query", "--path", path]);
   expect(all.stdout.split("\n").filter(Boolean)).toHaveLength(2);
+
+  const limited = await run(["query", "--limit", "0x1", "--path", path]);
+  expect(limited).toEqual({ code: 0, stdout: byThread.stdout, stderr: "" });
 });
 
 test("query reports a missing file and a bad flag without creating a log", async () => {
@@ -58,6 +61,7 @@ test("query reports a missing file and a bad flag without creating a log", async
   expect(bad.code).toBe(2);
   expect(bad.stderr).toContain("unknown flag: --bogus");
   expect(() => parseArgs(["--limit", "0"])).toThrow("--limit");
+  expect(() => parseArgs(["--limit", "1.5"])).toThrow("--limit needs a positive whole number");
 });
 
 test("formatLine marks empty fields and flattens whitespace", () => {

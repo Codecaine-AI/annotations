@@ -87,6 +87,12 @@ test("a time range is since-inclusive and until-exclusive, and combines with the
   expect(() => log.query({ since: "yesterday" })).toThrow("not a time");
 });
 
+test("query reports a fractional limit before parsing time filters", () => {
+  const log = openTemp();
+  expect(() => log.query({ limit: 1.5, since: "yesterday" }))
+    .toThrow("limit must be a positive whole number, got 1.5");
+});
+
 test("two processes appending at once lose nothing", async () => {
   const path = tempPath();
   const writer = join(import.meta.dir, "..", "test", "writer.ts");
