@@ -263,7 +263,7 @@ export function AnnotationComposerPopover({
         onKeyDown={(event) => {
           if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
             event.preventDefault();
-            void submit();
+            if (!isSubmitting) void submit();
           }
         }}
         rows={3}
