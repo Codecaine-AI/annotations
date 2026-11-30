@@ -81,7 +81,10 @@ export class CanvasSource implements Source {
   async reply(id: string, annotationId: string, body: string): Promise<void> {
     const route = `/api/canvases/${encodeURIComponent(id)}`;
     await this.guarded(id, async ({ contentHash, canvas }) => {
-      const annotations = (canvas.annotations ?? []).map((annotation) => {
+      if (!canvas.annotations?.some((annotation) => annotation.id === annotationId)) {
+        throw new Error(`Annotation ${annotationId} was not found on board ${id}.`);
+      }
+      const annotations = canvas.annotations.map((annotation) => {
         if (annotation.id !== annotationId) return annotation;
         const replies = annotation.replies ?? [];
         const reply = { id: nextReplyId(replies.map((item) => item.id)), author: SYSTEM_AUTHOR, body, createdAt: new Date().toISOString() };
