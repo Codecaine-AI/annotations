@@ -168,6 +168,8 @@ const keyOf = (item: Target): Key => `${item.source.surface}\u0000${item.target}
  */
 export class Dispatcher {
   private readonly queue = new Map<Key, Target>();
+  /** Catalog lookups run outside the delivery queue. Repeated events share one preparation per annotation. */
+  private readonly preparing = new Set<Key>();
   /** Consecutive failures per annotation, so a persistent error backs off instead of retrying every few seconds. */
   private readonly failures = new Map<Key, number>();
   /** The one retry timer per failed annotation. While it exists, new events for that annotation wait for it. */
@@ -193,6 +195,7 @@ export class Dispatcher {
       for (const timer of this.retries.values()) clearTimeout(timer);
       this.retries.clear();
       this.queue.clear();
+      this.preparing.clear();
     }
   }
 
@@ -268,6 +271,7 @@ export class Dispatcher {
       this.deps.log(`[${item.source.surface}] ${item.target} ${item.annotationId} changed, waiting for its retry`);
       return;
     }
+    if (this.preparing.has(key)) return;
     this.queue.set(key, item);
     if (!this.draining) void this.drain();
   }
@@ -281,28 +285,54 @@ export class Dispatcher {
         const [key, item] = first.value;
         this.queue.delete(key);
         try {
+          const preparation = item.source.prepareTarget?.(item.target, this.signal);
+          if (preparation) {
+            this.prepare(key, item, preparation, this.signal);
+            continue;
+          }
           await this.dispatch(item);
           this.failures.delete(key);
         } catch (error) {
-          if (this.signal.aborted) return;
-          // Any event that arrived during this attempt is covered by the retry.
-          this.queue.delete(key);
-          const failures = (this.failures.get(key) ?? 0) + 1;
-          this.failures.set(key, failures);
-          const delay = Math.min(this.retryMs * 2 ** (failures - 1), MAX_RETRY_MS);
-          this.deps.log(`[${item.source.surface}] dispatch ${item.target} ${item.annotationId} failed (${failures}x), retry in ${delay}ms: ${message(error)}`);
-          this.retries.set(
-            key,
-            setTimeout(() => {
-              this.retries.delete(key);
-              this.enqueue(item);
-            }, delay),
-          );
+          this.retry(key, item, error, this.signal);
         }
       }
     } finally {
       this.draining = false;
     }
+  }
+
+  private prepare(key: Key, item: Target, preparation: Promise<boolean>, signal: AbortSignal): void {
+    this.preparing.add(key);
+    void preparation.then(
+      (present) => {
+        if (signal.aborted) return;
+        this.preparing.delete(key);
+        if (present) this.enqueue(item);
+        else this.failures.delete(key);
+      },
+      (error) => {
+        if (signal.aborted) return;
+        this.preparing.delete(key);
+        this.retry(key, item, error, signal);
+      },
+    );
+  }
+
+  private retry(key: Key, item: Target, error: unknown, signal: AbortSignal): void {
+    if (signal.aborted) return;
+    // Any event that arrived during this attempt is covered by the retry.
+    this.queue.delete(key);
+    const failures = (this.failures.get(key) ?? 0) + 1;
+    this.failures.set(key, failures);
+    const delay = Math.min(this.retryMs * 2 ** (failures - 1), MAX_RETRY_MS);
+    this.deps.log(`[${item.source.surface}] dispatch ${item.target} ${item.annotationId} failed (${failures}x), retry in ${delay}ms: ${message(error)}`);
+    this.retries.set(
+      key,
+      setTimeout(() => {
+        this.retries.delete(key);
+        this.enqueue(item);
+      }, delay),
+    );
   }
 
   /**
