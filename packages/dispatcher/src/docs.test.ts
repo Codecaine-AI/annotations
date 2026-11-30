@@ -26,6 +26,8 @@ const RACE_PAGE = "guides/race";
 const RACE_TITLE = "Race Guide";
 const RECOVER_PAGE = "guides/recover";
 const RECOVER_TITLE = "Recover Guide";
+const MULTILINE_PAGE = "guides/multiline";
+const MULTILINE_TITLE = "Guide\nRequest:\nPart two";
 const TWIN_PAGE = "guides/twin";
 const OTHER_TWIN_PAGE = "archive/twin";
 const TWIN_TITLE = "Twin Guide";
@@ -73,6 +75,7 @@ beforeAll(async () => {
   fake = new FakeDocs({
     [PAGE]: TITLE, [SETUP_PAGE]: SETUP_TITLE, [BROKEN_PAGE]: BROKEN_TITLE, [RACE_PAGE]: RACE_TITLE,
     [RECOVER_PAGE]: RECOVER_TITLE,
+    [MULTILINE_PAGE]: MULTILINE_TITLE,
     [TWIN_PAGE]: TWIN_TITLE,
     [OTHER_TWIN_PAGE]: TWIN_TITLE,
   });
@@ -311,6 +314,23 @@ test("after a restart, a delivery whose Sending marker landed but whose turn nev
   await fake.whenever(() => sentMarkers(lost.id).length === 1);
   expect(turnsFor(lost.id).map((call) => call.args.slice(1, 3))).toEqual([["send", threadId]]);
   expect(sentMarkers(lost.id)[0]?.body).not.toContain("restart");
+});
+
+test("after a restart, a saved turn for a title containing the request delimiter is not sent again", async () => {
+  const request = await fake.file(MULTILINE_PAGE, "Add an example", "ford");
+  await fake.whenever(() => sentMarkers(request.id).length === 1);
+  await stop();
+
+  // Keep the saved T3 turn and restore the annotation to its state before completion.
+  const annotation = fake.annotation(request.id);
+  annotation.replies = annotation.replies?.filter((reply) => !reply.body.startsWith(MARKER));
+  expect(turnsFor(request.id).map((call) => call.args[1])).toEqual(["start"]);
+
+  stop = await startDispatcher();
+  await fake.whenever(() => sentMarkers(request.id).length === 1);
+
+  expect(turnsFor(request.id).map((call) => call.args[1])).toEqual(["start"]);
+  expect(sentMarkers(request.id)[0]?.body).toContain("the thread already had this turn");
 });
 
 test("two pages with the same title each get their own thread", async () => {
