@@ -739,18 +739,18 @@ export function useTargeting<TTarget>({
         if (hoverTargetRef.current) setHoverTarget(null);
         return;
       }
-      // Identical resolution (same elements and label) must not
-      // re-set state — mousemove fires constantly.
+      const { elements, label, target } = resolved;
       const current = hoverTargetRef.current;
+      // The payload is opaque to the hook. Compare objects by reference.
       if (
         current &&
-        current.label === resolved.label &&
-        current.elements.length === resolved.elements.length &&
-        current.elements.every((element, index) => element === resolved.elements[index])
+        Object.is(current.target, target) &&
+        current.label === label &&
+        sameElementList(current.elements, elements)
       ) {
         return;
       }
-      setHoverTarget({ elements: [...resolved.elements], label: resolved.label, target: resolved.target });
+      setHoverTarget({ elements: [...elements], label, target });
     },
     [active, suppressHover, mergedSkipSelector, resolveTarget, rangeModifier, onRangeSelect],
   );
