@@ -42,7 +42,7 @@ export function parseArgs(argv: string[]): { filter: Query; json: boolean; path:
 /** One line per record: time, thread, run, agent, tool, target, result, snapshot. `-` marks an empty field. */
 export function formatLine(record: StoredRecord): string {
   const cell = (value: string | null) => (value === null || value === "" ? "-" : value.replace(/\s+/g, " "));
-  return [record.at, cell(record.threadId), record.runId, cell(record.agent), record.tool, record.target, cell(record.result), cell(record.snapshotId)].join("\t");
+  return [record.at, cell(record.threadId), record.runId, cell(record.agent), record.tool, record.target.replace(/[\r\n\t]+/g, " "), cell(record.result), cell(record.snapshotId)].join("\t");
 }
 
 if (import.meta.main) {

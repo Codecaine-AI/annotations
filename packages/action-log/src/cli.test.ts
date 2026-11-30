@@ -30,14 +30,15 @@ test("query prints one line per record, filtered by thread, target or time, and 
   const path = join(dir, "log.sqlite");
   const log = openActionLog({ path });
   log.record({ runId: "run-a", threadId: THREAD_A, agent: "claude-code", tool: "place_shape", target: "canvases/flow", result: "ok\n2 findings", snapshotId: "snap-1", at: "2026-11-01T10:00:00.000Z" });
-  log.record({ runId: "run-b", threadId: THREAD_B, agent: "codex", tool: "docs_write_text", target: "docs/page", result: "ok", at: "2026-11-01T11:00:00.000Z" });
+  const multilineTarget = "docs/page\nsection";
+  log.record({ runId: "run-b", threadId: THREAD_B, agent: "codex", tool: "docs_write_text", target: multilineTarget, result: "ok", at: "2026-11-01T11:00:00.000Z" });
   log.close();
 
   const byThread = await run(["query", "--thread", THREAD_A, "--path", path]);
   expect(byThread.code).toBe(0);
   expect(byThread.stdout).toBe(`2026-11-01T10:00:00.000Z\t${THREAD_A}\trun-a\tclaude-code\tplace_shape\tcanvases/flow\tok 2 findings\tsnap-1\n`);
 
-  const byTarget = await run(["query", "--target", "docs/page"], { CODECAINE_ACTION_LOG: path });
+  const byTarget = await run(["query", "--target", multilineTarget], { CODECAINE_ACTION_LOG: path });
   expect(byTarget.stdout.split("\n").filter(Boolean)).toHaveLength(1);
   expect(byTarget.stdout).toContain("\tdocs_write_text\t");
 
