@@ -31,6 +31,8 @@ type Discovery = { projects?: { root: string; prompts: { title: string; target: 
 export class PromptSource implements Source {
   readonly surface = "prompt";
   private service: Service | null = null;
+  /** The single event awaiting catalog confirmation if the stream has to reconnect. */
+  private pending: Extract<SourceEvent, { kind: "annotation" }> | null = null;
   private catalog = new Map<string, CatalogEntry>();
 
   constructor(
@@ -47,10 +49,11 @@ export class PromptSource implements Source {
     return this.service;
   }
 
-  private async request<T>(method: string, route: string, body?: unknown): Promise<T> {
+  private async request<T>(method: string, route: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const service = this.service ?? (await this.connect());
     const { data } = await requestJson<T>(`${service.url}${route}`, route, {
       method,
+      signal,
       headers: { authorization: `Bearer ${service.token}` },
       body,
     });
@@ -58,12 +61,12 @@ export class PromptSource implements Source {
   }
 
   /** Re-reads the catalog through the service's `prompts_discover` tool. */
-  private async discover(): Promise<void> {
+  private async discover(signal?: AbortSignal): Promise<void> {
     const result = await this.request<{ structuredContent?: Discovery & { ok?: boolean; detail?: string } }>("POST", "/rpc", {
       workspace: this.workspace,
       name: "prompts_discover",
       arguments: {},
-    });
+    }, signal);
     const found = result.structuredContent;
     if (!found || found.ok === false) throw new Error(`prompts_discover failed: ${found?.detail ?? "no result"}`);
     const catalog = new Map<string, CatalogEntry>();
@@ -113,6 +116,13 @@ export class PromptSource implements Source {
 
   async *events(signal: AbortSignal): AsyncGenerator<SourceEvent> {
     const { url, token } = await this.connect();
+    if (this.pending) {
+      await this.discover(signal);
+      signal.throwIfAborted();
+      const event = this.pending;
+      this.pending = null;
+      if (this.catalog.has(event.target)) yield event;
+    }
     for await (const payload of sseJson(`${url}/api/events`, "/api/events", { authorization: `Bearer ${token}` }, signal)) {
       if (payload === null) {
         yield { kind: "open" };
@@ -120,14 +130,24 @@ export class PromptSource implements Source {
       }
       const event = payload as PromptAnnotationEvent;
       const target = join(event.root, event.path);
+      const annotation = { kind: "annotation" as const, target, annotationId: event.annotationId, intent: event.intent, change: event.change, actor: event.actor };
       // The service serves every root. Only prompts in this workspace's catalog belong to this T3 project,
       // so a path outside the workspace is dropped before any request.
       if (!this.catalog.has(target)) {
         if (!this.inWorkspace(target)) continue;
-        await this.discover().catch(() => {});
+        this.pending = annotation;
+        try {
+          await this.discover(signal);
+        } catch {
+          // Retry once on this stream. A second failure uses the dispatcher’s reconnect backoff.
+          signal.throwIfAborted();
+          await this.discover(signal);
+        }
+        signal.throwIfAborted();
+        this.pending = null;
         if (!this.catalog.has(target)) continue;
       }
-      yield { kind: "annotation", target, annotationId: event.annotationId, intent: event.intent, change: event.change, actor: event.actor };
+      yield annotation;
     }
   }
 
