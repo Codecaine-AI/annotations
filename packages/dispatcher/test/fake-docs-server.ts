@@ -8,6 +8,7 @@
  */
 import type { DocsChangeEvent } from "../src/docs";
 import type { Annotation as SourceAnnotation } from "../src/source";
+import { SseFixture } from "./sse-fixture";
 
 type Annotation = SourceAnnotation & { author: string };
 type AnnotationIntent = "note" | "agent-request";
@@ -16,7 +17,6 @@ type Page = { title: string; annotations: Annotation[] };
 type Waiter = { predicate: () => boolean; resolve: () => void };
 
 const PREFIX = "/projects/test";
-const encoder = new TextEncoder();
 
 export class FakeDocs {
   readonly pages = new Map<string, Page>();
@@ -30,9 +30,8 @@ export class FakeDocs {
   private readonly bundleReadsAt = new Map<string, number[]>();
   private readonly annotationReadCounts = new Map<string, number>();
   private readonly server: ReturnType<typeof Bun.serve>;
-  private readonly subscribers = new Set<ReadableStreamDefaultController<Uint8Array>>();
+  private readonly events = new SseFixture();
   private waiters: Waiter[] = [];
-  private subscribeWaiters: (() => void)[] = [];
   private counter = 0;
 
   constructor(pages: Record<string, string>) {
@@ -42,13 +41,7 @@ export class FakeDocs {
   }
 
   stop(): void {
-    for (const controller of this.subscribers) {
-      try {
-        controller.close();
-      } catch {
-        // already closed
-      }
-    }
+    this.events.close();
     this.server.stop(true);
   }
 
@@ -72,7 +65,7 @@ export class FakeDocs {
 
   /** Resolves once a client has opened the event stream. */
   subscribed(): Promise<void> {
-    return new Promise((resolve) => this.subscribeWaiters.push(resolve));
+    return this.events.subscribed();
   }
 
   /** Emits the file watcher's bare change event for a page, as the daemon does for a sidecar written outside the API. */
@@ -173,8 +166,7 @@ export class FakeDocs {
   }
 
   private changed(event: DocsChangeEvent): void {
-    const frame = encoder.encode(`data: ${JSON.stringify(event)}\n\n`);
-    for (const controller of this.subscribers) controller.enqueue(frame);
+    this.events.emit(event);
     this.wake();
   }
 
@@ -201,7 +193,7 @@ export class FakeDocs {
     const route = url.pathname.slice(PREFIX.length);
     const path = url.searchParams.get("path") ?? "";
 
-    if (request.method === "GET" && route === "/api/events") return this.stream();
+    if (request.method === "GET" && route === "/api/events") return this.events.response();
     if (request.method === "GET" && route === "/api/tree") {
       return Response.json({ tree: [...this.pages.keys()].map((p) => ({ name: p.split("/").at(-1), path: p, kind: "bundle" })) });
     }
@@ -257,24 +249,5 @@ export class FakeDocs {
       return Response.json({ annotation, ...(this.listing(bodyPath) as object) });
     }
     return new Response("Not found", { status: 404 });
-  }
-
-  private stream(): Response {
-    const subscribers = this.subscribers;
-    let own: ReadableStreamDefaultController<Uint8Array>;
-    const body = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        own = controller;
-        subscribers.add(controller);
-        controller.enqueue(encoder.encode("event: connected\ndata: ok\n\n"));
-        const waiters = this.subscribeWaiters;
-        this.subscribeWaiters = [];
-        for (const resolve of waiters) resolve();
-      },
-      cancel: () => {
-        subscribers.delete(own);
-      },
-    });
-    return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
   }
 }

@@ -13,6 +13,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { AnnotationChange, AnnotationReply, AnnotationThread } from "../src/source";
+import { SseFixture } from "./sse-fixture";
 
 export type PromptAnnotation = {
   id: string;
@@ -28,8 +29,6 @@ export type PromptAnnotation = {
 type Prompt = { id: string; title: string; path: string; annotations: PromptAnnotation[] };
 type Waiter = { predicate: () => boolean; resolve: () => void };
 
-const encoder = new TextEncoder();
-
 export class FakePromptService {
   token = randomBytes(32).toString("hex");
   /** Every token this service has used. */
@@ -37,9 +36,8 @@ export class FakePromptService {
   readonly prompts = new Map<string, Prompt>();
   readonly url: string;
   private readonly server: ReturnType<typeof Bun.serve>;
-  private readonly subscribers = new Set<ReadableStreamDefaultController<Uint8Array>>();
+  private readonly events = new SseFixture();
   private waiters: Waiter[] = [];
-  private subscribeWaiters: (() => void)[] = [];
   private counter = 0;
   unauthorized = 0;
   /** How many `/rpc` calls (catalog discoveries) this server has answered. */
@@ -69,7 +67,7 @@ export class FakePromptService {
   }
 
   stop(): void {
-    this.closeStreams();
+    this.events.close({ clearSubscribers: true });
     this.server.stop(true);
   }
 
@@ -78,7 +76,7 @@ export class FakePromptService {
     this.token = randomBytes(32).toString("hex");
     this.tokens.push(this.token);
     this.writeState();
-    this.closeStreams();
+    this.events.close({ clearSubscribers: true });
   }
 
   annotation(id: string): PromptAnnotation {
@@ -95,7 +93,7 @@ export class FakePromptService {
   }
 
   subscribed(): Promise<void> {
-    return new Promise((resolve) => this.subscribeWaiters.push(resolve));
+    return this.events.subscribed();
   }
 
   seed(path: string, input: { body: string; intent?: string; status?: PromptAnnotation["status"] }): PromptAnnotation {
@@ -115,8 +113,7 @@ export class FakePromptService {
   emitForeign(root: string, path: string): void {
     this.counter += 1;
     const event = { root, path, annotationId: `foreign-${this.counter}`, change: "created", intent: "agent-request", status: "open", thread: null, hash: `pka1-${this.counter}`, actor: "ford" };
-    const frame = encoder.encode(`data: ${JSON.stringify(event)}\n\n`);
-    for (const controller of this.subscribers) controller.enqueue(frame);
+    this.events.emit(event);
   }
 
   // -- faults and counters -----------------------------------------------------
@@ -168,17 +165,6 @@ export class FakePromptService {
     writeFileSync(this.stateFile, JSON.stringify({ url: this.url, token: this.token, pid: process.pid, packageRoot: "/fake", startedAt: new Date().toISOString() }));
   }
 
-  private closeStreams(): void {
-    for (const controller of this.subscribers) {
-      try {
-        controller.close();
-      } catch {
-        // already closed
-      }
-    }
-    this.subscribers.clear();
-  }
-
   private prompt(path: string): Prompt {
     const prompt = this.prompts.get(path);
     if (!prompt) throw new Error(`no prompt ${path}`);
@@ -192,8 +178,7 @@ export class FakePromptService {
 
   private emit(path: string, annotation: PromptAnnotation, change: AnnotationChange, actor: string): void {
     const event = { root: this.root, path, annotationId: annotation.id, change, intent: annotation.intent, status: annotation.status, thread: annotation.thread ?? null, hash: `pka1-${this.counter}`, actor };
-    const frame = encoder.encode(`data: ${JSON.stringify(event)}\n\n`);
-    for (const controller of this.subscribers) controller.enqueue(frame);
+    this.events.emit(event);
     this.wake();
   }
 
@@ -221,7 +206,7 @@ export class FakePromptService {
       return new Response("Unauthorized", { status: 401 });
     }
     const url = new URL(request.url);
-    if (url.pathname === "/api/events" && request.method === "GET") return this.stream();
+    if (url.pathname === "/api/events" && request.method === "GET") return this.events.response();
     if (url.pathname === "/rpc" && request.method === "POST") {
       this.rpcCalls += 1;
       const call = (await request.json()) as { name: string };
@@ -275,23 +260,5 @@ export class FakePromptService {
       return Response.json({ annotation, ...snapshot() });
     }
     return Response.json({ detail: "method not allowed" }, { status: 405 });
-  }
-
-  private stream(): Response {
-    let own: ReadableStreamDefaultController<Uint8Array>;
-    const body = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        own = controller;
-        this.subscribers.add(controller);
-        controller.enqueue(encoder.encode("event: connected\ndata: ok\n\n"));
-        const waiters = this.subscribeWaiters;
-        this.subscribeWaiters = [];
-        for (const resolve of waiters) resolve();
-      },
-      cancel: () => {
-        this.subscribers.delete(own);
-      },
-    });
-    return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
   }
 }
