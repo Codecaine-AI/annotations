@@ -32,6 +32,7 @@ export class PromptSource implements Source {
   readonly surface = "prompt";
   private service: Service | null = null;
   private catalog = new Map<string, CatalogEntry>();
+  private readonly pendingDiscovery = new WeakMap<AbortSignal, Promise<void>>();
 
   constructor(
     private readonly stateFile: string,
@@ -65,6 +66,7 @@ export class PromptSource implements Source {
       name: "prompts_discover",
       arguments: {},
     }, signal);
+    signal?.throwIfAborted();
     const found = result.structuredContent;
     if (!found || found.ok === false) throw new Error(`prompts_discover failed: ${found?.detail ?? "no result"}`);
     const catalog = new Map<string, CatalogEntry>();
@@ -77,17 +79,14 @@ export class PromptSource implements Source {
     this.catalog = catalog;
   }
 
-  private async entry(target: string): Promise<CatalogEntry> {
+  private entry(target: string): CatalogEntry {
     const found = this.catalog.get(target);
-    if (found) return found;
-    await this.discover();
-    const fresh = this.catalog.get(target);
-    if (!fresh) throw new Error(`prompt is not in the catalog of ${this.workspace}: ${target}`);
-    return fresh;
+    if (!found) throw new Error(`prompt is not in the catalog of ${this.workspace}: ${target}`);
+    return found;
   }
 
-  private async route(target: string, action = ""): Promise<string> {
-    const { root, path } = await this.entry(target);
+  private route(target: string, action = ""): string {
+    const { root, path } = this.entry(target);
     return `/api/annotations${action}?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`;
   }
 
@@ -96,25 +95,32 @@ export class PromptSource implements Source {
     return [...this.catalog.keys()];
   }
 
-  async annotations(target: string): Promise<Annotation[]> {
-    if (!this.catalog.has(target)) {
-      if (!this.inWorkspace(target)) return [];
-      await this.discover();
-      if (!this.catalog.has(target)) return [];
+  prepareTarget(target: string, signal: AbortSignal): Promise<boolean> | undefined {
+    if (this.catalog.has(target)) return;
+    if (!this.inWorkspace(target)) return Promise.resolve(false);
+    let pending = this.pendingDiscovery.get(signal);
+    if (!pending) {
+      pending = this.discover(signal).finally(() => this.pendingDiscovery.delete(signal));
+      this.pendingDiscovery.set(signal, pending);
     }
-    return (await this.request<{ annotations: Annotation[] }>("GET", await this.route(target))).annotations;
+    return pending.then(() => this.catalog.has(target));
+  }
+
+  async annotations(target: string): Promise<Annotation[]> {
+    if (!this.catalog.has(target)) return [];
+    return (await this.request<{ annotations: Annotation[] }>("GET", this.route(target))).annotations;
   }
 
   async title(target: string): Promise<string> {
-    return (await this.entry(target)).title;
+    return this.entry(target).title;
   }
 
   async setThread(target: string, annotationId: string, thread: AnnotationThread): Promise<void> {
-    await this.request("PUT", await this.route(target, `/${encodeURIComponent(annotationId)}/thread`), { thread, actor: DISPATCHER_ACTOR });
+    await this.request("PUT", this.route(target, `/${encodeURIComponent(annotationId)}/thread`), { thread, actor: DISPATCHER_ACTOR });
   }
 
   async reply(target: string, annotationId: string, body: string): Promise<void> {
-    await this.request("POST", await this.route(target, `/${encodeURIComponent(annotationId)}/replies`), { body, author: SYSTEM_AUTHOR });
+    await this.request("POST", this.route(target, `/${encodeURIComponent(annotationId)}/replies`), { body, author: SYSTEM_AUTHOR });
   }
 
   async *events(signal: AbortSignal): AsyncGenerator<SourceEvent> {
@@ -135,8 +141,8 @@ export class PromptSource implements Source {
           await this.discover(signal);
           if (!this.catalog.has(target)) continue;
         } catch {
-          // Queue the event. Its annotation read will retry discovery with the
-          // dispatcher's per-annotation backoff while the stream stays available.
+          // Queue the event. The dispatcher applies per-annotation backoff
+          // to any further discovery failures.
           signal.throwIfAborted();
         }
       }

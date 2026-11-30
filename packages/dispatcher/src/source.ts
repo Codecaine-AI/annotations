@@ -51,6 +51,8 @@ export interface Source {
   events(signal: AbortSignal): AsyncGenerator<SourceEvent>;
   /** Every target to scan for pending requests. */
   targets(): Promise<string[]>;
+  /** Optional lookup outside the delivery queue. Return undefined when ready, or resolve false when absent. */
+  prepareTarget?(target: string, signal: AbortSignal): Promise<boolean> | undefined;
   annotations(target: string): Promise<Annotation[]>;
   /** The page, board or prompt title: the thread title. */
   title(target: string): Promise<string>;
