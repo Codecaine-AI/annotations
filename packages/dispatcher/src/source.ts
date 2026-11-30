@@ -108,11 +108,11 @@ export class RequestError extends Error {
 export async function requestJson<T>(
   url: string,
   route: string,
-  init: { method?: string; headers?: Record<string, string>; body?: unknown } = {},
+  init: { method?: string; headers?: Record<string, string>; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<{ data: T; response: Response }> {
   const method = init.method ?? "GET";
   const headers = { ...init.headers, ...(init.body === undefined ? {} : { "content-type": "application/json" }) };
-  const response = await fetch(url, { method, headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) });
+  const response = await fetch(url, { method, headers, signal: init.signal, body: init.body === undefined ? undefined : JSON.stringify(init.body) });
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     throw new RequestError(response.status, method, route, text.slice(0, 300));

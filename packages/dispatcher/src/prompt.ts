@@ -47,10 +47,11 @@ export class PromptSource implements Source {
     return this.service;
   }
 
-  private async request<T>(method: string, route: string, body?: unknown): Promise<T> {
+  private async request<T>(method: string, route: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const service = this.service ?? (await this.connect());
     const { data } = await requestJson<T>(`${service.url}${route}`, route, {
       method,
+      signal,
       headers: { authorization: `Bearer ${service.token}` },
       body,
     });
@@ -58,12 +59,12 @@ export class PromptSource implements Source {
   }
 
   /** Re-reads the catalog through the service's `prompts_discover` tool. */
-  private async discover(): Promise<void> {
+  private async discover(signal?: AbortSignal): Promise<void> {
     const result = await this.request<{ structuredContent?: Discovery & { ok?: boolean; detail?: string } }>("POST", "/rpc", {
       workspace: this.workspace,
       name: "prompts_discover",
       arguments: {},
-    });
+    }, signal);
     const found = result.structuredContent;
     if (!found || found.ok === false) throw new Error(`prompts_discover failed: ${found?.detail ?? "no result"}`);
     const catalog = new Map<string, CatalogEntry>();
@@ -96,6 +97,11 @@ export class PromptSource implements Source {
   }
 
   async annotations(target: string): Promise<Annotation[]> {
+    if (!this.catalog.has(target)) {
+      if (!this.inWorkspace(target)) return [];
+      await this.discover();
+      if (!this.catalog.has(target)) return [];
+    }
     return (await this.request<{ annotations: Annotation[] }>("GET", await this.route(target))).annotations;
   }
 
@@ -120,14 +126,21 @@ export class PromptSource implements Source {
       }
       const event = payload as PromptAnnotationEvent;
       const target = join(event.root, event.path);
+      const annotation = { kind: "annotation" as const, target, annotationId: event.annotationId, intent: event.intent, change: event.change, actor: event.actor };
       // The service serves every root. Only prompts in this workspace's catalog belong to this T3 project,
       // so a path outside the workspace is dropped before any request.
       if (!this.catalog.has(target)) {
         if (!this.inWorkspace(target)) continue;
-        await this.discover().catch(() => {});
-        if (!this.catalog.has(target)) continue;
+        try {
+          await this.discover(signal);
+          if (!this.catalog.has(target)) continue;
+        } catch {
+          // Queue the event. Its annotation read will retry discovery with the
+          // dispatcher's per-annotation backoff while the stream stays available.
+          signal.throwIfAborted();
+        }
       }
-      yield { kind: "annotation", target, annotationId: event.annotationId, intent: event.intent, change: event.change, actor: event.actor };
+      yield annotation;
     }
   }
 
