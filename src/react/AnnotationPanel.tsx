@@ -16,7 +16,7 @@
  * tests) select on them. Follow-up: make the attribute prefix configurable.
  */
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangleIcon, CheckIcon, MessageSquarePlusIcon, SparklesIcon } from "lucide-react";
 import type { Annotation } from "../core/index";
 import { Badge } from "./ui/badge";
@@ -161,13 +161,19 @@ export function AnnotationPanel<TTarget>({
   const [replyError, setReplyError] = useState<string | null>(null);
   const [replySubmitting, setReplySubmitting] = useState(false);
 
+  const replySession = useRef(0);
+
   const openReply = (annotationId: string) => {
+    replySession.current += 1;
+    setReplySubmitting(false);
     setReplyingId(annotationId);
     setReplyBody("");
     setReplyError(null);
   };
 
   const closeReply = () => {
+    replySession.current += 1;
+    setReplySubmitting(false);
     setReplyingId(null);
     setReplyBody("");
     setReplyError(null);
@@ -178,16 +184,18 @@ export function AnnotationPanel<TTarget>({
     const trimmed = replyBody.trim();
     if (!trimmed) return;
     setReplyError(null);
+    const session = replySession.current;
     setReplySubmitting(true);
     try {
       await onAddReply(annotationId, trimmed);
-      closeReply();
+      if (session === replySession.current) closeReply();
     } catch (replySubmitError) {
+      if (session !== replySession.current) return;
       setReplyError(
         replySubmitError instanceof Error ? replySubmitError.message : "Failed to add reply.",
       );
     } finally {
-      setReplySubmitting(false);
+      if (session === replySession.current) setReplySubmitting(false);
     }
   };
 

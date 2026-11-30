@@ -371,3 +371,36 @@ describe("AnnotationPanel", () => {
     expect(document.querySelector("[data-plannotator-dangling-reason]")).toBeTruthy();
   });
 });
+
+it.each(["resolves", "rejects"] as const)(
+  "preserves the next reply draft when the previous reply %s",
+  async (outcome) => {
+    let settle!: () => void;
+    const reply = new Promise<void>((resolve, reject) => {
+      settle = outcome === "resolves" ? resolve : () => reject(new Error("First reply failed"));
+    });
+    render(
+      <AnnotationPanel
+        annotations={[annotation(), annotation({ id: "c2", body: "Second annotation" })]}
+        selection={null}
+        targetKey={targetKey}
+        targetLabel={targetLabel}
+        onClearSelection={noop}
+        onAddAnnotation={asyncNoop}
+        onResolveAnnotation={asyncNoop}
+        onAddReply={() => reply}
+      />,
+    );
+
+    const [first, second] = screen.getAllByRole("button", { name: "Reply" });
+    fireEvent.click(first);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "First draft" } });
+    fireEvent.click(document.querySelector("[data-plannotator-reply-submit]")!);
+    fireEvent.click(second);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Second draft" } });
+    await act(async () => settle());
+
+    expect(screen.queryByDisplayValue("Second draft")).toBeTruthy();
+    expect(screen.queryByDisplayValue("Second draft")?.closest("[data-plannotator-reply-composer]")?.textContent).not.toContain("First reply failed");
+  },
+);
