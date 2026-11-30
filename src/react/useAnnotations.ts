@@ -11,7 +11,7 @@
  * `onRunAgent`, `onUndoPatch`) and owns the actual fetch/mutation wiring.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 /** Result of a host `onRunAgent` call. */
 export type RunAgentResult =
@@ -142,7 +142,8 @@ function usePendingIds() {
       return next;
     });
   };
-  return [new Set(counts.keys()), change] as const;
+  const ids = useMemo(() => new Set(counts.keys()), [counts]);
+  return [ids, change] as const;
 }
 
 export function useAnnotations<TTarget>({
