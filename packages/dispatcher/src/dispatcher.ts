@@ -1,5 +1,5 @@
 import type { Surface } from "./config";
-import { DISPATCHER_ACTOR, targetLine, turnHeader, type Annotation, type AnnotationReply, type RequestFacts, type Source } from "./source";
+import { DISPATCHER_ACTOR, REQUEST_DELIMITER, targetLine, turnHeader, type Annotation, type AnnotationReply, type RequestFacts, type Source } from "./source";
 import type { T3 } from "./t3";
 
 /** Completion marker: the turn is in the thread and the annotation records which replies it carried. */
@@ -126,12 +126,6 @@ export function deliveryState(annotation: Annotation): DeliveryState {
   const fresh = humanReplies(replies, from, replies.length - 1);
   if (fresh.length === 0 && kind === "replied") return idle;
   return { kind: "pending", delivery: { kind, text: deliveryText(kind, annotation, fresh), delivered: fresh.at(-1)?.id ?? "request" } };
-}
-
-/** The next request no thread has received, or null when nothing is pending or a delivery is in flight. */
-export function pendingRequest(annotation: Annotation): Delivery | null {
-  const state = deliveryState(annotation);
-  return state.kind === "pending" ? state.delivery : null;
 }
 
 export type DispatcherDeps = {
@@ -426,7 +420,7 @@ export class Dispatcher {
 
 /** A dispatcher turn's lines before `Request:`, so request text that copies a header line matches nothing. */
 function headerOf(turn: string): string[] {
-  return (turn.split("\nRequest:\n")[0] ?? "").split("\n");
+  return (turn.split(REQUEST_DELIMITER)[0] ?? "").split("\n");
 }
 
 function message(error: unknown): string {
