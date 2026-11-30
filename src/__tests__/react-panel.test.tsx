@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Annotation } from "../core/index";
 import { AnnotationPanel } from "../react/index";
 
@@ -29,6 +29,26 @@ const noop = () => {};
 const asyncNoop = async () => {};
 
 describe("AnnotationPanel", () => {
+  it("posts a note on numeric target zero", async () => {
+    const targets: number[] = [];
+    render(
+      <AnnotationPanel<number>
+        annotations={[]}
+        selection={{ target: 0 }}
+        targetKey={String}
+        targetLabel={String}
+        onAddAnnotation={async ({ target }) => { targets.push(target); }}
+        onResolveAnnotation={asyncNoop}
+        onClearSelection={noop}
+      />,
+    );
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "First row" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Post annotation" }));
+    });
+    expect(targets).toEqual([0]);
+  });
+
   it("renders an empty state when there are no annotations and no selection", () => {
     render(
       <AnnotationPanel<TestTarget>
