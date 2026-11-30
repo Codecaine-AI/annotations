@@ -606,8 +606,14 @@ export function useTargeting<TTarget>({
       dragRef.current = null;
       setDragRect((previous) => (previous === null ? previous : null));
     };
+    const doc = containerRef.current?.ownerDocument ?? document;
+    // A fresh pointer can produce a click even when the layer never sees a
+    // mousedown, such as a touch tap or a child that stops mouse events.
+    const clearCompanionClick = () => { rangeReleaseOwnsClick.current = false; };
+    doc.addEventListener("pointerdown", clearCompanionClick, true);
     window.addEventListener("mouseup", clear);
     return () => {
+      doc.removeEventListener("pointerdown", clearCompanionClick, true);
       window.removeEventListener("mouseup", clear);
       clear();
     };
@@ -756,17 +762,17 @@ export function useTargeting<TTarget>({
   const handleClick = useCallback(
     (event: ReactMouseEvent<HTMLElement>) => {
       if (!active || !onTargetSelect) return;
-      if (event.detail > 0 && rangeReleaseOwnsClick.current) {
-        rangeReleaseOwnsClick.current = false;
-        event.preventDefault();
-        return;
-      }
       const container = containerRef.current;
       const raw = event.target;
       if (!container || !(raw instanceof HTMLElement) || !container.contains(raw)) {
         return;
       }
       if (raw.closest(mergedSkipSelector)) return;
+      if (event.detail > 0 && rangeReleaseOwnsClick.current) {
+        rangeReleaseOwnsClick.current = false;
+        event.preventDefault();
+        return;
+      }
       if (hasNonCollapsedSelectionIn(container)) return;
       const resolved = resolveTarget(raw);
       if (!resolved || resolved.elements.length === 0) return;
@@ -778,7 +784,7 @@ export function useTargeting<TTarget>({
 
   // The shared tail of the mouseup/keyup paths: read the DOM selection,
   // validate it against the container and skip elements, and report it.
-  const emitRangeSelection = useCallback((ownsClick: boolean) => {
+  const emitRangeSelection = useCallback((releaseTarget: EventTarget | null) => {
     if (!active || !onRangeSelect) return;
     const container = containerRef.current;
     if (!container) return;
@@ -797,8 +803,11 @@ export function useTargeting<TTarget>({
     ) {
       return;
     }
-    // A handled mouse release can produce a click after the selection is cleared.
-    if (ownsClick) rangeReleaseOwnsClick.current = true;
+    // An inside release can click the layer after the native selection is
+    // cleared. An outside release's click stays outside the layer.
+    if (releaseTarget instanceof Node && container.contains(releaseTarget)) {
+      rangeReleaseOwnsClick.current = true;
+    }
     onRangeSelect({ range, text: selection.toString() });
     // Annotate mode annotates: once the range is reported (whether or not the
     // host pinned it), the native selection has served its purpose. Clearing
@@ -822,7 +831,7 @@ export function useTargeting<TTarget>({
       // at any point of the drag OR on this release — letting go of Cmd a
       // beat before the mouse must not drop the range.
       if (!drag?.modifier && !rangeModifierHeld(rangeModifier, event)) return;
-      emitRangeSelection(event.button === 0);
+      emitRangeSelection(event.button === 0 ? event.target : null);
     },
     [active, rangeModifier, emitRangeSelection],
   );
@@ -832,7 +841,7 @@ export function useTargeting<TTarget>({
       if (!active) return;
       // Keyboard selections check the releasing keyup's modifier state.
       if (!rangeModifierHeld(rangeModifier, event)) return;
-      emitRangeSelection(false);
+      emitRangeSelection(null);
     },
     [active, rangeModifier, emitRangeSelection],
   );
@@ -852,7 +861,7 @@ export function useTargeting<TTarget>({
       dragRef.current = null;
       setDragRect((previous) => (previous === null ? previous : null));
       if (!drag.modifier && !rangeModifierHeld(rangeModifier, event)) return;
-      emitRangeSelection(event.button === 0);
+      emitRangeSelection(event.button === 0 ? event.target : null);
     };
     doc.addEventListener("mouseup", completeDrag);
     return () => {
