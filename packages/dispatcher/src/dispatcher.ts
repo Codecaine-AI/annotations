@@ -34,15 +34,14 @@ export type DeliveryState =
 type Marker = { state: "sending" | "sent"; delivered: string | null; threadId: string | null; index: number };
 
 const THREAD_IN_MARKER = /\(t3-thread:\/\/v1\/([^)\s]+)\)/;
-const DELIVERY_IN_MARKER = /Delivery: (request|reply (\S+?))\.$/;
+const DELIVERY_IN_MARKER = /Delivery: (request|reply (\S+?))\.(?=$| Completed after a dispatcher restart:)/g;
 const RECOVERY_NOTE = " Completed after a dispatcher restart: the thread already had this turn.";
 
 function parseMarker(reply: AnnotationReply, index: number): Marker | null {
   if (roleOf(reply.author) !== "system") return null;
   const state = reply.body.startsWith(MARKER) ? "sent" : reply.body.startsWith(SENDING_MARKER) ? "sending" : null;
   if (!state) return null;
-  const body = reply.body.endsWith(RECOVERY_NOTE) ? reply.body.slice(0, -RECOVERY_NOTE.length) : reply.body;
-  const delivery = DELIVERY_IN_MARKER.exec(body);
+  const delivery = Array.from(reply.body.matchAll(DELIVERY_IN_MARKER)).at(-1);
   const delivered = delivery ? (delivery[1] === "request" ? "request" : (delivery[2] ?? null)) : null;
   return { state, delivered, threadId: THREAD_IN_MARKER.exec(reply.body)?.[1] ?? null, index };
 }
