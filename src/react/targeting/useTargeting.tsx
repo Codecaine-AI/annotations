@@ -730,13 +730,14 @@ export function useTargeting<TTarget>({
         if (hoverTargetRef.current) setHoverTarget(null);
         return;
       }
-      // Identical resolution (same first element + same label) must not
+      // Identical resolution (same elements and label) must not
       // re-set state — mousemove fires constantly.
       const current = hoverTargetRef.current;
       if (
         current &&
-        current.elements[0] === resolved.elements[0] &&
-        current.label === resolved.label
+        current.label === resolved.label &&
+        current.elements.length === resolved.elements.length &&
+        current.elements.every((element, index) => element === resolved.elements[index])
       ) {
         return;
       }
