@@ -133,16 +133,22 @@ export async function* sseJson(url: string, route: string, headers: Record<strin
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffered = "";
+  let endedWithCR = false;
   let opened = false;
   try {
     while (true) {
       const chunk = await reader.read();
       if (chunk.done) return;
-      buffered += decoder.decode(chunk.value, { stream: true });
-      let boundary: RegExpExecArray | null;
-      while ((boundary = /\r?\n\r?\n/.exec(buffered)) !== null) {
-        const frame = buffered.slice(0, boundary.index);
-        buffered = buffered.slice(boundary.index + boundary[0].length);
+      const text = decoder.decode(chunk.value, { stream: true });
+      if (!text) continue;
+      // A trailing CR already ended the line. Skip the LF if its pair arrives in this chunk.
+      const start = endedWithCR && text.startsWith("\n") ? 1 : 0;
+      endedWithCR = text.endsWith("\r");
+      buffered += text.slice(start).replace(/\r\n?/g, "\n");
+      let boundary: number;
+      while ((boundary = buffered.indexOf("\n\n")) !== -1) {
+        const frame = buffered.slice(0, boundary);
+        buffered = buffered.slice(boundary + 2);
         if (!opened) {
           opened = true;
           yield null;
@@ -158,10 +164,12 @@ export async function* sseJson(url: string, route: string, headers: Record<strin
 
 function parseFrame(frame: string): unknown {
   const data: string[] = [];
-  for (const line of frame.split(/\r?\n/)) {
-    if (line.startsWith("event:")) return undefined;
+  let eventType = "";
+  for (const line of frame.split("\n")) {
+    if (line === "event" || line.startsWith("event:")) eventType = line.slice(6).replace(/^ /, "");
     if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
   }
+  if (eventType) return undefined;
   const text = data.join("\n");
   if (!text.startsWith("{")) return undefined;
   try {
