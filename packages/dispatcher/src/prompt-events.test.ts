@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, jest, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -59,13 +59,14 @@ async function withHeldCatalog(check: (fixture: {
   held: Promise<void>;
   wasCancelled: () => boolean;
   release: () => void;
-  releaseOldSnapshot: () => void;
+  releaseSnapshot: (...paths: string[]) => void;
   publish: (path: string) => void;
   knownReceived: Promise<void>;
+  laterReceived: Promise<void>;
   repeatedFresh: Promise<void>;
   freshSent: Promise<void>;
   retryLogs: string[];
-}) => Promise<void>): Promise<void> {
+}) => Promise<void>, failLaterLookup = false): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), "prompt-queue-"));
   const service = "http://prompt.invalid";
   const stateFile = join(root, "daemon.json");
@@ -73,6 +74,7 @@ async function withHeldCatalog(check: (fixture: {
   const encoder = new TextEncoder();
   const scanned = Promise.withResolvers<void>();
   const knownReceived = Promise.withResolvers<void>();
+  const laterReceived = Promise.withResolvers<void>();
   const freshSent = Promise.withResolvers<void>();
   const held = Promise.withResolvers<void>();
   const repeatedFresh = Promise.withResolvers<void>();
@@ -115,7 +117,8 @@ async function withHeldCatalog(check: (fixture: {
         held.resolve();
         return catalog.promise;
       }
-      return result(["known", "fresh"]);
+      if (failLaterLookup && discoveries === 4) return new Response("catalog unavailable", { status: 503 });
+      return result(failLaterLookup ? ["known", "fresh", "later"] : ["known", "fresh"]);
     }
 
     const annotation = annotations.get(url.searchParams.get("path") ?? "");
@@ -143,6 +146,7 @@ async function withHeldCatalog(check: (fixture: {
     log(line) {
       if (line.includes("scan done")) scanned.resolve();
       if (line.includes(`event created ${join(root, "known")} known`)) knownReceived.resolve();
+      if (line.includes(`event created ${join(root, "later")} later`)) laterReceived.resolve();
       if (line.includes(`event created ${join(root, "fresh")} fresh`) && ++freshEvents === 2) repeatedFresh.resolve();
       if (line.includes("retry in")) retryLogs.push(line);
     },
@@ -157,9 +161,9 @@ async function withHeldCatalog(check: (fixture: {
     const controller = await stream.promise;
     await check({
       abort, run, held: held.promise, wasCancelled: () => cancelled, release, turns: t3.turns,
-      releaseOldSnapshot: () => catalog.resolve(result(["known"])),
+      releaseSnapshot: (...paths) => catalog.resolve(result(paths)),
       repeatedFresh: repeatedFresh.promise,
-      knownReceived: knownReceived.promise, freshSent: freshSent.promise, retryLogs,
+      knownReceived: knownReceived.promise, laterReceived: laterReceived.promise, freshSent: freshSent.promise, retryLogs,
       publish(path) {
         if (!annotations.has(path)) annotations.set(path, { id: path, body: path, intent: "agent-request", status: "open" });
         const event = { root, path, annotationId: path, change: "created", intent: "agent-request", actor: "ford" };
@@ -233,9 +237,30 @@ test("a late catalog snapshot keeps the prompt discovered by a repeated event", 
     await fixture.held;
     fixture.publish("fresh");
     await fixture.repeatedFresh;
-    fixture.releaseOldSnapshot();
+    fixture.releaseSnapshot("known");
     await scheduler.yield();
 
     expect(fixture.turns).toEqual(["fresh · prompt"]);
   });
+});
+
+test("two cold prompt requests each reach T3 once after sharing an older catalog lookup", async () => {
+  jest.useFakeTimers();
+  try {
+    await withHeldCatalog(async (fixture) => {
+      fixture.publish("fresh");
+      await fixture.held;
+      fixture.publish("later");
+      await fixture.laterReceived;
+
+      fixture.releaseSnapshot("known", "fresh");
+      await scheduler.yield();
+      jest.advanceTimersByTime(100);
+      await scheduler.yield();
+
+      expect([...fixture.turns].sort()).toEqual(["fresh · prompt", "later · prompt"]);
+    }, true);
+  } finally {
+    jest.useRealTimers();
+  }
 });

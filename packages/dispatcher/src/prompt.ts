@@ -104,12 +104,28 @@ export class PromptSource implements Source {
   prepareTarget(target: string, signal: AbortSignal): Promise<boolean> | undefined {
     if (this.catalog.has(target)) return;
     if (!this.inWorkspace(target)) return Promise.resolve(false);
+    return this.discoverTarget(target, signal);
+  }
+
+  private async discoverTarget(target: string, signal: AbortSignal): Promise<boolean> {
+    const minimumDiscoveryId = this.nextDiscoveryId;
+    await this.refreshCatalog(signal);
+    // A shared lookup can predate the event's own failed lookup. Its snapshot
+    // can establish presence, but absence needs a catalog at least this recent.
+    if (!this.catalog.has(target) && this.appliedDiscoveryId < minimumDiscoveryId) {
+      signal.throwIfAborted();
+      await this.refreshCatalog(signal);
+    }
+    return this.catalog.has(target);
+  }
+
+  private refreshCatalog(signal: AbortSignal): Promise<void> {
     let pending = this.pendingDiscovery.get(signal);
     if (!pending) {
       pending = this.discover(signal).finally(() => this.pendingDiscovery.delete(signal));
       this.pendingDiscovery.set(signal, pending);
     }
-    return pending.then(() => this.catalog.has(target));
+    return pending;
   }
 
   async annotations(target: string): Promise<Annotation[]> {
