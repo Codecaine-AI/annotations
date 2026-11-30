@@ -139,10 +139,10 @@ export async function* sseJson(url: string, route: string, headers: Record<strin
       const chunk = await reader.read();
       if (chunk.done) return;
       buffered += decoder.decode(chunk.value, { stream: true });
-      let boundary: number;
-      while ((boundary = buffered.indexOf("\n\n")) !== -1) {
-        const frame = buffered.slice(0, boundary);
-        buffered = buffered.slice(boundary + 2);
+      let boundary: RegExpExecArray | null;
+      while ((boundary = /\r?\n\r?\n/.exec(buffered)) !== null) {
+        const frame = buffered.slice(0, boundary.index);
+        buffered = buffered.slice(boundary.index + boundary[0].length);
         if (!opened) {
           opened = true;
           yield null;
@@ -158,7 +158,7 @@ export async function* sseJson(url: string, route: string, headers: Record<strin
 
 function parseFrame(frame: string): unknown {
   const data: string[] = [];
-  for (const line of frame.split("\n")) {
+  for (const line of frame.split(/\r?\n/)) {
     if (line.startsWith("event:")) return undefined;
     if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
   }
