@@ -9,6 +9,10 @@ export type T3ModelSelection = { provider: string; model: string };
 
 type RunResult = { code: number; stdout: string; stderr: string };
 
+function isGoneThreadDiagnostic(result: RunResult): boolean {
+  return /no longer available|not found/i.test(result.stderr + result.stdout);
+}
+
 export class T3 {
   constructor(
     private readonly bin: string = "t3",
@@ -38,7 +42,7 @@ export class T3 {
   async show(threadId: string): Promise<"alive" | "gone"> {
     const result = await this.run(["thread", "show", threadId, "--json", "--messages", "0"]);
     if (result.code === 0) return "alive";
-    if (/no longer available|not found/i.test(result.stderr + result.stdout)) return "gone";
+    if (isGoneThreadDiagnostic(result)) return "gone";
     return this.fail(`t3 thread show ${threadId}`, result);
   }
 
@@ -46,7 +50,7 @@ export class T3 {
   async userTurns(threadId: string): Promise<string[] | "gone"> {
     const result = await this.run(["thread", "show", threadId, "--json", "--messages", "100000"]);
     if (result.code !== 0) {
-      if (/no longer available|not found/i.test(result.stderr + result.stdout)) return "gone";
+      if (isGoneThreadDiagnostic(result)) return "gone";
       return this.fail(`t3 thread show ${threadId}`, result);
     }
     const parsed = JSON.parse(result.stdout) as { messages?: { role?: unknown; text?: unknown }[] };
