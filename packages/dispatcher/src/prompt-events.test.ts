@@ -59,8 +59,10 @@ async function withHeldCatalog(check: (fixture: {
   held: Promise<void>;
   wasCancelled: () => boolean;
   release: () => void;
+  releaseOldSnapshot: () => void;
   publish: (path: string) => void;
   knownReceived: Promise<void>;
+  repeatedFresh: Promise<void>;
   freshSent: Promise<void>;
   retryLogs: string[];
 }) => Promise<void>): Promise<void> {
@@ -73,6 +75,8 @@ async function withHeldCatalog(check: (fixture: {
   const knownReceived = Promise.withResolvers<void>();
   const freshSent = Promise.withResolvers<void>();
   const held = Promise.withResolvers<void>();
+  const repeatedFresh = Promise.withResolvers<void>();
+  let freshEvents = 0;
   let cancelled = false;
   const catalog = Promise.withResolvers<Response>();
   const stream = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
@@ -139,6 +143,7 @@ async function withHeldCatalog(check: (fixture: {
     log(line) {
       if (line.includes("scan done")) scanned.resolve();
       if (line.includes(`event created ${join(root, "known")} known`)) knownReceived.resolve();
+      if (line.includes(`event created ${join(root, "fresh")} fresh`) && ++freshEvents === 2) repeatedFresh.resolve();
       if (line.includes("retry in")) retryLogs.push(line);
     },
   });
@@ -152,6 +157,8 @@ async function withHeldCatalog(check: (fixture: {
     const controller = await stream.promise;
     await check({
       abort, run, held: held.promise, wasCancelled: () => cancelled, release, turns: t3.turns,
+      releaseOldSnapshot: () => catalog.resolve(result(["known"])),
+      repeatedFresh: repeatedFresh.promise,
       knownReceived: knownReceived.promise, freshSent: freshSent.promise, retryLogs,
       publish(path) {
         if (!annotations.has(path)) annotations.set(path, { id: path, body: path, intent: "agent-request", status: "open" });
@@ -217,5 +224,18 @@ test("shutdown cancels held catalog discovery without another retry or a T3 turn
     await scheduler.yield();
     expect(fixture.turns).toEqual([]);
     expect(fixture.retryLogs).toEqual([]);
+  });
+});
+
+test("a late catalog snapshot keeps the prompt discovered by a repeated event", async () => {
+  await withHeldCatalog(async (fixture) => {
+    fixture.publish("fresh");
+    await fixture.held;
+    fixture.publish("fresh");
+    await fixture.repeatedFresh;
+    fixture.releaseOldSnapshot();
+    await scheduler.yield();
+
+    expect(fixture.turns).toEqual(["fresh · prompt"]);
   });
 });
