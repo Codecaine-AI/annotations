@@ -136,6 +136,10 @@ export function isId(value: unknown): value is string {
   return typeof value === "string" && ID_PATTERN.test(value);
 }
 
+function hasReplyAuthor(reply: Record<string, unknown>): reply is Record<string, unknown> & { author: string } {
+  return typeof reply.author === "string" && reply.author.length > 0;
+}
+
 export function createAnnotationSchema<TTarget extends { kind: string }>(
   config: AnnotationSchemaConfig,
 ): AnnotationSchema<TTarget> {
@@ -276,56 +280,57 @@ export function createAnnotationSchema<TTarget extends { kind: string }>(
       }
 
       let replies: AnnotationReply[] | undefined;
-      let repliesValid = true;
+      const issuesBeforeReplies = issues.length;
       if (rawAnnotation.replies !== undefined) {
         if (!Array.isArray(rawAnnotation.replies)) {
-          repliesValid = false;
           issues.push({
             path: `${path}.replies`,
             message: "Annotation replies must be an array.",
           });
         } else {
-          const collected: AnnotationReply[] = [];
+          replies = [];
           for (const [replyIndex, rawReply] of rawAnnotation.replies.entries()) {
             const replyPath = `${path}.replies[${replyIndex}]`;
             if (!isRecord(rawReply)) {
-              repliesValid = false;
               issues.push({ path: replyPath, message: "Annotation reply must be an object." });
               continue;
             }
-            const { id, author, body, createdAt } = rawReply;
-            const validId = isId(id);
-            const validAuthor = typeof author === "string" && author.length > 0;
-            const validBody = typeof body === "string";
-            const validCreatedAt = typeof createdAt === "string";
-            if (validId && validAuthor && validBody && validCreatedAt) {
-              collected.push({ id, author, body, createdAt });
-              continue;
-            }
-
-            repliesValid = false;
-            if (!validId) {
+            if (!isId(rawReply.id)) {
               issues.push({ path: `${replyPath}.id`, message: "Annotation reply requires a valid id." });
             }
-            if (!validAuthor) {
+            if (!hasReplyAuthor(rawReply)) {
               issues.push({
                 path: `${replyPath}.author`,
                 message: "Annotation reply author must be a non-empty string.",
               });
             }
-            if (!validBody) {
+            if (typeof rawReply.body !== "string") {
               issues.push({ path: `${replyPath}.body`, message: "Annotation reply body must be a string." });
             }
-            if (!validCreatedAt) {
+            if (typeof rawReply.createdAt !== "string") {
               issues.push({
                 path: `${replyPath}.createdAt`,
                 message: "Annotation reply createdAt must be a string.",
               });
             }
+            if (
+              isId(rawReply.id) &&
+              hasReplyAuthor(rawReply) &&
+              typeof rawReply.body === "string" &&
+              typeof rawReply.createdAt === "string"
+            ) {
+              replies.push({
+                id: rawReply.id,
+                author: rawReply.author,
+                body: rawReply.body,
+                createdAt: rawReply.createdAt,
+              });
+            }
           }
-          if (repliesValid) replies = collected;
         }
       }
+
+      const repliesValid = issues.length === issuesBeforeReplies;
 
       let resolutionValid = true;
       if (rawAnnotation.resolution !== undefined && typeof rawAnnotation.resolution !== "string") {
