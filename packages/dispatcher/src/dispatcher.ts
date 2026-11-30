@@ -204,12 +204,14 @@ export class Dispatcher {
     const log = (line: string) => this.deps.log(`[${source.surface}] ${line}`);
     let downs = 0;
     while (!signal.aborted) {
+      const connection = new AbortController();
+      const scanSignal = AbortSignal.any([signal, connection.signal]);
       try {
         for await (const event of source.events(signal)) {
           if (event.kind === "open") {
             downs = 0;
             log("stream open");
-            void this.scan(source).catch((error) => log(`scan failed: ${message(error)}`));
+            void this.scanOnConnect(source, scanSignal);
             continue;
           }
           if (event.kind === "touched") {
@@ -225,9 +227,27 @@ export class Dispatcher {
         if (!signal.aborted) log("stream closed");
       } catch (error) {
         if (!signal.aborted) log(`stream error: ${message(error)}`);
+      } finally {
+        connection.abort();
       }
       downs += 1;
       if (!signal.aborted) await sleep(Math.min(this.reconnectMs * 2 ** (downs - 1), MAX_RECONNECT_MS), signal);
+    }
+  }
+
+  /** Retries inventory while this connection owns the scan. Each reconnect starts a fresh inventory. */
+  private async scanOnConnect(source: Source, signal: AbortSignal): Promise<void> {
+    let delay = Math.min(this.retryMs, MAX_RETRY_MS);
+    while (!signal.aborted) {
+      try {
+        await this.scan(source);
+        return;
+      } catch (error) {
+        if (signal.aborted) return;
+        this.deps.log(`[${source.surface}] scan failed, retry in ${delay}ms: ${message(error)}`);
+        await sleep(delay, signal);
+        delay = Math.min(delay * 2, MAX_RETRY_MS);
+      }
     }
   }
 
