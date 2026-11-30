@@ -69,6 +69,10 @@ export const DISPATCHER_ACTOR = "dispatcher";
 /** Author of the dispatcher's replies. Every studio renders "system" and "agent" as non-human. */
 export const SYSTEM_AUTHOR = "system";
 
+const REQUEST_LINE = "Request:";
+/** The exact separator between dispatcher turn metadata and the request body, including historical turns. */
+export const REQUEST_DELIMITER = `\n${REQUEST_LINE}\n`;
+
 /** The message line that names the target. With the thread title's surface suffix, it is how the dispatcher finds a target's thread in T3. */
 export function targetLine(target: string): string {
   return `Target: ${target}`;
@@ -87,7 +91,7 @@ export function messageTail(facts: RequestFacts, where: string[]): string[] {
     "",
     ...turnHeader(facts),
     ...where,
-    "Request:",
+    REQUEST_LINE,
     facts.text,
   ];
 }
