@@ -7,6 +7,7 @@
     "url": "git+https://github.com/Codecaine-AI/annotations.git"
   },
   "type": "module",
+  "sideEffects": false,
   "workspaces": [
     "packages/*"
   ],
