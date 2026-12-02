@@ -1,8 +1,8 @@
 /**
  * The targeting geometry and styles, with no framework: the shared stylesheet,
  * the skip selector, and the union-rect math that the targeting overlays and
- * the anchored composer popover both use. The React hook (`./react`) and the
- * Effect UI mount (`./effect`) read them from here.
+ * the anchored composer popover both use. The Effect UI mounts (`./effect`)
+ * read them from here.
  */
 
 export type ResolvedTarget<TTarget> = {
