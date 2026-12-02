@@ -10,10 +10,9 @@
         "src/index.ts",
         "src/core/index.ts",
         "src/effect/index.ts",
-        "src/react/index.ts",
         "happydom.ts",
         "src/**/*.test.ts",
-        "src/**/*.test.tsx"
+        "src/effect/mounts.browser.page.ts"
       ],
       "project": [
         "src/**/*.ts",

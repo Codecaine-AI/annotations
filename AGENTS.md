@@ -9,14 +9,14 @@ Run every command from the repo root. Annotations and `packages/*` are Codecaine
 
 | Area | Owns | Command | Size, wall time |
 |---|---|---|---|
-| `src` | `@codecaine-ai/annotations`: core schema (`/core`), Effect UI panel, composer and targeting mount (`/effect`), the React mount entry (`/react`) | `bun test ./src` | 8 files, 101 tests, about 15 s (the browser check drives Chromium) |
+| `src` | `@codecaine-ai/annotations`: core schema (`/core`), Effect UI panel, composer and targeting mount (`/effect`) | `bun test ./src` | 4 files, 28 tests, about 5 s (the browser check drives Chromium) |
 | `packages/action-log` | `@codecaine-ai/action-log`: action log writer, schema, query CLI | `bun run --cwd packages/action-log test` | 2 files, 11 tests, under 1 s |
 | `packages/dispatcher` | Annotation dispatcher: surfaces, canvas, docs and prompt sources, T3 launch | `bun run --cwd packages/dispatcher test` | 5 files, 33 tests, about 5 s |
 
 Use `bun test ./src`, never `bun test src` (the root `test` script). A bare filter is a substring match, so `src` also runs `packages/*/src` and runs 6 files twice.
 
 Routing rules:
-- A change in `src/` runs `src`. Other core packages import `@codecaine-ai/annotations` (`/core`, `/react`): `docs-system` (docs-model, docs-viewer, docs-workbench) and `prompt-kit`. A change to an export also runs their suites.
+- A change in `src/` runs `src`. Other core packages import `@codecaine-ai/annotations` (`/core`, `/effect`): `docs-system` (docs-model, docs-viewer, docs-workbench) and `prompt-kit`. A change to an export also runs their suites.
 - A change in `packages/action-log` runs action-log and dispatcher. `canvas-mcp`, `prompt-kit-mcp`, `docs-system/external/canvas` and Observatory import `@codecaine-ai/action-log`, so an export change runs theirs too.
 - A change in `packages/dispatcher` runs dispatcher.
 - A change only in `*.md` or `packages/dispatcher/launchd` runs no tests.
@@ -27,10 +27,10 @@ Routing rules:
 
 | Flow | Keeper |
 |---|---|
-| Click a target and get its resolved target | `src/react/targeting.test.tsx` "fires onTargetSelect with the resolved target on click" |
-| Write a note and save it with its intent | `src/react/react-panel.test.tsx` "submits the composer with the toggled intent, then clears the selection" |
-| Reply to an annotation | `src/react/react-panel.test.tsx` "submits a trimmed reply body to onAddReply and clears the inline composer" |
-| The React mount entry mounts, calls back and unmounts with no leak | `src/effect/mounts.browser.test.ts` "the React panel and popover mount in place, call the host back, and unmount with nothing left" |
+| Click a target and get its resolved target | `src/effect/mounts.browser.test.ts` "TrackTargets follows the pointer, reports a click and a Cmd-drag range, and leaves nothing when its Scope closes" |
+| Write a note and save it with its intent | `src/effect/AnnotationPanel.scene.test.ts` "scene: the composer files the trimmed draft with the picked intent, then asks to clear the selection" |
+| Reply to an annotation | `src/effect/AnnotationPanel.scene.test.ts` "scene: a reply opens focused, files the trimmed body once, and closes on success" |
+| The panel and popover render in a host, call back and unmount with no leak | `src/effect/mounts.browser.test.ts` "the panel and popover render in an Effect UI host, call the host back, and unmount with nothing left" |
 | A harness writes the action log and the CLI queries it | `packages/action-log/src/cli.test.ts` "query prints one line per record, filtered by thread, target or time, and JSON lines on request" |
 | A docs, board or prompt request starts a thread and gets the system reply | `packages/dispatcher/src/docs.test.ts` "a request on a page with no thread starts one, binds it, and tells the Lab", `canvas.test.ts` "a board request starts a thread in the canvas project, binds it, and posts the system reply on the board", `prompt.test.ts` "a prompt request starts a thread in the prompt-kit project, binds it, and posts the system reply" |
 

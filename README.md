@@ -23,16 +23,12 @@ exist today:
 | `@codecaine-ai/annotations` | Re-exports `./core` |
 | `@codecaine-ai/annotations/core` | Schema engine — no React |
 | `@codecaine-ai/annotations/effect` | Effect UI panel, composer popover and `TrackTargets` mount |
-| `@codecaine-ai/annotations/react` | The mount entry for React hosts: the panel, composer popover and targeting hook as React wrappers over the Effect UI views, plus the headless hooks |
 
 The UI is Effect UI (`src/effect`). The targeting itself is one controller with
-no framework (`src/targeting`), which the Effect UI `TrackTargets` mount and the
-React `useTargeting` hook both drive. `./react` stays while a React host embeds
-the panel (docs-system's docs-viewer): its props cross into the Effect UI view
-as Schema-encoded data, its Promise callbacks become the `AnnotationHost` and
-`ComposerHost` services, and unmount leaves nothing behind
-(`src/effect/mounts.browser.test.ts`). Wave 5 deletes `./react` when its last
-React host flips.
+no framework (`src/targeting`), which the Effect UI `TrackTargets` mount drives.
+Hosts render the panel and the popover as Effect UI children and provide the
+`AnnotationHost` and `ComposerHost` services (docs-system's docs-viewer
+Plannotator is one).
 
 ## Effect UI
 
@@ -115,45 +111,26 @@ before failing; `replies`/`agentRun`/`resolution` are additive-optional so old
 documents keep validating. Helpers `isRecord` and `isId` are exported for
 adapters.
 
-## React
+## Targeting options
 
-### Panel + headless state
+`TrackTargets({ options })` takes the options below. Hover a target, a dotted
+ring glides to it with a floating label chip; a click reports the resolved
+target; a drag reports a text range.
 
-- `AnnotationPanel<TTarget>` — the sidebar list/thread view. Host supplies
-  `annotations`, `targetKey`/`targetLabel`, precomputed `danglingReasons`, and
-  callbacks (`onAddAnnotation`, `onResolveAnnotation`, optional `onFocusTarget`,
-  `onRunAgent`, `onUndoPatch`, `onAddReply`). `showComposer={false}` renders the
-  list only (the standard: composing happens in the anchored popover);
-  `emptyState` overrides the empty copy; the intent picker auto-hides when a
-  single `intentOptions` entry is configured. Reply threads render from
-  `annotation.replies`; the reply affordance appears only when `onAddReply` is
-  present.
-- `useAnnotations` / `useComposerDraft` — the panel's state machine (composer
-  draft, in-flight run/undo tracking, error capture) for zones building their
-  own UI.
+- `resolveTarget(element)` → `{ elements, target, label } | null` — the zone's
+  DOM→target mapping; the ring covers the union rect of `elements`.
+- `rangeModifier` — `"none"` (default) reports any selection; `"meta"`
+  requires Cmd/Ctrl held at any point of the drag. While a modifier drag is
+  live, a dotted drag ring tracks the selection and the native highlight is
+  suppressed (`::selection` transparent + cleared after emit).
+- `resolveSelected`/`resolveToken` — the controlled pinned-target ring.
+- `suppressHover` — hosts set this while their composer popover is open.
+- Geometry re-measures on window/ancestor scrolls AND descendant scrollers
+  (capture-phase listener — `scroll` does not bubble).
 
-### Targeting overlays
+`measureUnionRect(elements, container)` is the shared geometry helper.
 
-- `useTargeting<TTarget>(options)` / `TargetingLayer<TTarget>` — hover a target,
-  a dotted ring glides to it with a floating label chip; click reports the
-  resolved target; drag reports a text range. Key options:
-  - `resolveTarget(element)` → `{ elements, target, label } | null` — the zone's
-    DOM→target mapping; the ring covers the union rect of `elements`.
-  - `rangeModifier` — `"none"` (default) fires `onRangeSelect` on any selection;
-    `"meta"` requires Cmd/Ctrl held at any point of the drag. While a modifier
-    drag is live, a dotted drag ring tracks the selection and the native
-    highlight is suppressed (`::selection` transparent + cleared after emit).
-  - `resolveSelected`/`resolveToken` — the controlled pinned-target ring.
-  - `suppressHover` — hosts set this while their composer popover is open.
-  - Geometry re-measures on window/ancestor scrolls AND descendant scrollers
-    (capture-phase listener — `scroll` does not bubble).
-- `AnnotationComposerPopover` — the anchored composer: renders next to
-  `anchorElements` (below, flips above), solid surface, `scopes` breadcrumb
-  (leaf-first ancestor chain; host re-anchors on `onScopeChange`), single-intent
-  by default with the "Annotate" submit.
-- `measureUnionRect(elements, container)` — the shared geometry helper.
-
-### The standard annotate-mode UX
+## Annotate mode
 
 One page of rules every zone follows:
 
@@ -165,7 +142,7 @@ One page of rules every zone follows:
    bounded swath is exactly what gets annotated.
 4. Every annotation is an agent request; the sidebar is the thread list.
 
-#### Cross-surface standard
+### Cross-surface standard
 
 The Core pointer page is [Annotate-Agent UX](https://github.com/Codecaine-AI/codecaine-core/blob/main/docs/annotate-agent-ux.md).
 
@@ -216,5 +193,5 @@ decodes what the model stores.
 This package is a member of the Core bun meta-workspace — install from
 `Core/` (`bun install`), see `../DEVELOPMENT.md`. Run `bun run mirror` first in
 a fresh clone: it downloads the pinned `@effect/ui` tarball into `.mirror/`.
-Tests: `bun test ./src` (happy-dom for the React and Scene suites, Chromium
+Tests: `bun test ./src` (happy-dom for the Scene suites, Chromium
 from Playwright for `src/effect/mounts.browser.test.ts`).

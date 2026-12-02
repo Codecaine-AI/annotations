@@ -4,7 +4,6 @@
   // options come from preset/tsconfig.base.json, the stack-port pins.
   "extends": "./preset/tsconfig.base.json",
   "compilerOptions": {
-    "jsx": "react-jsx",
     "resolveJsonModule": true,
     "isolatedModules": true,
     "rootDir": "src"

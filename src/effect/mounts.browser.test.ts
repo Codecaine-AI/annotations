@@ -1,15 +1,14 @@
 // The browser check of the annotation mounts (PlaceComposer, FocusField,
-// TrackTargets, HostSlot) and of the React mount entry. It bundles
-// src/react/mount-entry.browser.page.tsx with Bun, serves it on a local port
-// in 4850-4859 and drives it in Chromium.
+// TrackTargets) and of the panel and popover in an Effect UI host. It bundles
+// src/effect/mounts.browser.page.ts with Bun, serves it on a local port in
+// 4850-4859 and drives it in Chromium.
 //
-// It proves: the React panel and popover mount where the host put them,
-// take new props in place, reach the host's callbacks and unmount with no
-// DOM node, listener, timer or animation frame left, over many StrictMode
-// cycles; the popover sits below its anchor and the field has focus; the
-// host's React empty state lands in its slot; TrackTargets follows the real
-// pointer, reports a click and a Cmd-drag range, and leaves nothing when its
-// Scope closes; and the panel's fibers all end with its Scope.
+// It proves: the panel and popover render as the host's children, take new
+// props in place, reach the host's services and unmount with no DOM node,
+// listener, timer or animation frame left, over many cycles; the popover
+// sits below its anchor and the field has focus; TrackTargets follows the
+// real pointer, reports a click and a Cmd-drag range, and leaves nothing when
+// its Scope closes; and the panel's fibers all end with its Scope.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -71,7 +70,7 @@ globalThis.__probes = {
 
 const page = `
 import "./probes.js";
-import { start } from ${JSON.stringify(join(repo, "src/react/mount-entry.browser.page.tsx"))};
+import { start } from ${JSON.stringify(join(repo, "src/effect/mounts.browser.page.ts"))};
 start();
 `;
 
@@ -82,7 +81,7 @@ const errors: Array<string> = [];
 
 const listen = async (port: number): Promise<Server> => {
   const script = readFileSync(join(work, "dist/page.js"), "utf8");
-  const html = `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="react"></div><div id="effect"></div><script type="module" src="/page.js"></script></body></html>`;
+  const html = `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="host"></div><div id="effect"></div><script type="module" src="/page.js"></script></body></html>`;
   // node:http, not Bun.serve: the happy-dom preload replaces the global Response.
   const created = createServer((request, response) => {
     const js = request.url === "/page.js";
@@ -102,9 +101,9 @@ beforeAll(async () => {
   // Its own package.json: the package's "sideEffects": false would drop the probes import.
   writeFileSync(join(work, "package.json"), JSON.stringify({ name: "annotations-browser-check", private: true, sideEffects: true }));
   writeFileSync(join(work, "probes.js"), probes);
-  writeFileSync(join(work, "page.tsx"), page);
+  writeFileSync(join(work, "page.ts"), page);
   const built = await Bun.build({
-    entrypoints: [join(work, "page.tsx")],
+    entrypoints: [join(work, "page.ts")],
     outdir: join(work, "dist"),
     target: "browser",
     define: { "process.env.NODE_ENV": '"development"' },
@@ -167,8 +166,13 @@ const eventually = async (check: () => Promise<void>, timeout = 5000) => {
   }
 };
 
-test("the React panel and popover mount in place, call the host back, and unmount with nothing left", async () => {
-  await t((t) => t.mountReact());
+test("the panel and popover render in an Effect UI host, call the host back, and unmount with nothing left", async () => {
+  await t((t) => t.mountHost());
+  // The host root adds its delegated event listeners the first time a view uses each event type,
+  // and keeps them for the root's life. One show and hide first, so the base holds them.
+  await t((t) => t.show(true));
+  await tab.locator("[data-annotation-composer] textarea").waitFor();
+  await t((t) => t.show(false));
   const base = await settled();
 
   await t((t) => t.show(true));
@@ -214,7 +218,7 @@ test("the React panel and popover mount in place, call the host back, and unmoun
   await t((t) => t.show(false));
   await eventually(async () => expect(await settled()).toEqual(base));
 
-  // Twenty quick StrictMode cycles leave nothing behind.
+  // Twenty quick cycles leave nothing behind.
   for (let cycle = 0; cycle < 20; cycle++) {
     await t((t) => t.show(true));
     await tab.locator("[data-annotation-composer] textarea").waitFor();

@@ -9,9 +9,8 @@
  * One controller owns one container. It draws the rings, the chip and the
  * stylesheet inside the container, keeps them measured, and listens on the
  * window and the document while it is active. The container's own pointer
- * and key events come in through its handlers: the React hook passes its
- * synthetic events, and the Effect UI mount (`TrackTargets`) its native
- * listeners. Every DOM read goes through the container's document and window.
+ * and key events come in through its handlers: the Effect UI mount
+ * (`TrackTargets`) passes its native listeners. Every DOM read goes through the container's document and window.
  */
 import {
   CHIP_LIFT,
