@@ -16,6 +16,9 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { Config, ConfigProvider, Effect, Option } from "effect";
+
+import { ActionLogInvalidBinding, ActionLogInvalidLimit, ActionLogInvalidTime, ActionLogMissingField, ActionLogOpenFailed } from "./errors";
 import { isValidQueryLimit } from "./query-limit";
 import { migrate } from "./schema";
 
@@ -74,9 +77,26 @@ const BUSY_TIMEOUT_MS = 5000;
 
 type Row = { id: number; run_id: string; thread_id: string | null; agent: string; tool: string; target: string; result: string; snapshot_id: string | null; at: string };
 
+type Env = NodeJS.ProcessEnv;
+
+/** Reads `config` from `env` through a fresh provider, so a caller's env and later process.env changes are always seen. */
+function readEnv<A>(config: Config.Config<A>, env: Env): A {
+  return Effect.runSync(Effect.orDie(config.parse(ConfigProvider.fromEnv({ env: env as Record<string, string> }))));
+}
+
+/** Empty strings count as unset, as `||` did before the port. */
+const optionalEnv = (name: string) => Config.option(Config.String(name));
+
+const PathConfig = Config.map(optionalEnv("CODECAINE_ACTION_LOG"), Option.getOrElse(() => join(homedir(), ".codecaine", "action-log.sqlite")));
+
+const IdentityConfig = Config.all({
+  threadId: Config.map(optionalEnv("T3CODE_THREAD_ID"), Option.getOrNull),
+  agent: Config.map(optionalEnv("AI_AGENT"), Option.getOrNull),
+});
+
 /** `CODECAINE_ACTION_LOG` when set, else `~/.codecaine/action-log.sqlite`. */
-export function defaultPath(env: NodeJS.ProcessEnv = process.env): string {
-  return env.CODECAINE_ACTION_LOG || join(homedir(), ".codecaine", "action-log.sqlite");
+export function defaultPath(env: Env = process.env): string {
+  return readEnv(PathConfig, env);
 }
 
 /** A fresh run id. Each server process mints one at start and keeps it for its life. */
@@ -88,8 +108,16 @@ export function newRunId(): string {
  * What the harness tells the server process about who it serves. Claude Code
  * under T3 Code sets `T3CODE_THREAD_ID` and `AI_AGENT`; Codex sets neither.
  */
-export function identityFromEnv(env: NodeJS.ProcessEnv = process.env): Identity {
-  return { threadId: env.T3CODE_THREAD_ID || null, agent: env.AI_AGENT || null };
+export function identityFromEnv(env: Env = process.env): Identity {
+  return readEnv(IdentityConfig, env);
+}
+
+/**
+ * Throws a refusal from the sync facades. The facades check the allowed case
+ * with no runner; only a refusal goes through the Effect, which throws its tagged error.
+ */
+function refuse(error: ActionLogMissingField | ActionLogInvalidTime | ActionLogInvalidLimit | ActionLogInvalidBinding | ActionLogOpenFailed): never {
+  return Effect.runSync(Effect.fail(error));
 }
 
 class ActionLogReader {
@@ -101,7 +129,7 @@ class ActionLogReader {
   /** Records matching every given filter, oldest first, at most `limit` rows (default `QUERY_LIMIT`). */
   query(filter: Query = {}): StoredRecord[] {
     const limit = filter.limit ?? QUERY_LIMIT;
-    if (!isValidQueryLimit(limit)) throw new Error(`limit must be a positive whole number, got ${String(filter.limit)}`);
+    if (!isValidQueryLimit(limit)) refuse(new ActionLogInvalidLimit({ limit: filter.limit }));
     const where: string[] = [];
     const params: (string | number)[] = [];
     if (filter.threadId !== undefined) { where.push("thread_id = ?"); params.push(filter.threadId); }
@@ -135,7 +163,8 @@ export class ActionLog extends ActionLogReader {
     mkdirSync(dirname(path), { recursive: true });
     const db = new Database(path, { create: true, strict: true });
     db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
-    enableWal(db);
+    const walFailure = enableWal(db);
+    if (walFailure !== undefined) refuse(new ActionLogOpenFailed({ path, cause: walFailure }));
     db.exec("PRAGMA synchronous = NORMAL");
     migrate(db);
     return new ActionLog(path, db);
@@ -144,7 +173,7 @@ export class ActionLog extends ActionLogReader {
   /** Appends one record and returns its id. */
   record(record: ActionRecord): number {
     for (const field of ["runId", "agent", "tool", "target"] as const) {
-      if (!record[field]) throw new Error(`action log record needs a ${field}`);
+      if (!record[field]) refuse(new ActionLogMissingField({ field }));
     }
     const result = record.result.length > RESULT_LIMIT ? `${record.result.slice(0, RESULT_LIMIT - 1)}…` : record.result;
     const inserted = this.db.run(
@@ -161,7 +190,7 @@ export class ActionLog extends ActionLogReader {
    * run is bound to after the call.
    */
   bindThread(runId: string, threadId: string): string {
-    if (!runId || !threadId) throw new Error("bindThread needs a run id and a thread id");
+    if (!runId || !threadId) refuse(new ActionLogInvalidBinding({ runId, threadId }));
     this.db.run("INSERT OR IGNORE INTO run_threads (run_id, thread_id, bound_at) VALUES (?, ?, ?)", [runId, threadId, new Date().toISOString()]);
     const bound = this.db.query<{ thread_id: string }, [string]>("SELECT thread_id FROM run_threads WHERE run_id = ?").get(runId);
     return bound!.thread_id;
@@ -177,17 +206,18 @@ export function openActionLog(options: { path?: string } = {}): ActionLog {
  * the write lock for this switch, and in that state it returns SQLITE_BUSY
  * without calling the busy handler. Two processes opening a fresh file at
  * once hit it, so this retries for the same window the busy timeout gives.
- * A file already in WAL mode returns at once.
+ * A file already in WAL mode returns at once. Returns the error that ends
+ * the retries, or undefined once the file is in WAL mode.
  */
-function enableWal(db: Database): void {
+function enableWal(db: Database): unknown {
   const deadline = Date.now() + BUSY_TIMEOUT_MS;
   for (;;) {
     try {
       db.exec("PRAGMA journal_mode = WAL");
-      return;
+      return undefined;
     } catch (error) {
       const busy = typeof error === "object" && error !== null && (error as { code?: unknown }).code === "SQLITE_BUSY";
-      if (!busy || Date.now() >= deadline) throw error;
+      if (!busy || Date.now() >= deadline) return error;
       Bun.sleepSync(5 + Math.random() * 20);
     }
   }
@@ -195,7 +225,7 @@ function enableWal(db: Database): void {
 
 function iso(at: string | Date): string {
   const date = at instanceof Date ? at : new Date(at);
-  if (Number.isNaN(date.getTime())) throw new Error(`not a time: ${String(at)}`);
+  if (Number.isNaN(date.getTime())) refuse(new ActionLogInvalidTime({ value: at }));
   return date.toISOString();
 }
 

@@ -23,6 +23,18 @@
       "ignoreDependencies": [
         "@effect/language-service"
       ]
+    },
+    "packages/action-log": {
+      "entry": [
+        "src/index.ts",
+        "src/cli.ts",
+        "src/**/*.test.ts",
+        "test/writer.ts"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "test/**/*.ts"
+      ]
     }
   }
 }
