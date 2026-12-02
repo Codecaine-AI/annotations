@@ -15,5 +15,8 @@
     "query": "bun run src/cli.ts query",
     "test": "bun test",
     "typecheck": "bunx --bun tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "effect": "4.1.6"
   }
 }

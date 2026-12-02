@@ -6,21 +6,29 @@
  */
 import { existsSync } from "node:fs";
 
+import { Effect } from "effect";
+
+import { ActionLogUsageError } from "./errors";
 import { defaultPath, openActionLog, type Query, type StoredRecord } from "./log";
 import { isValidQueryLimit } from "./query-limit";
 
 const USAGE = `Usage: action-log query [--thread ID] [--target PATH] [--run ID] [--since ISO] [--until ISO] [--limit N] [--json] [--path FILE]
   Default file: ${defaultPath()} (CODECAINE_ACTION_LOG overrides)`;
 
-export function parseArgs(argv: string[]): { filter: Query; json: boolean; path: string } {
+type Parsed = { filter: Query; json: boolean; path: string };
+
+const usageError = (detail: string) => Effect.fail(new ActionLogUsageError({ detail }));
+
+/** The query command's flags, or an ActionLogUsageError that names the bad one. */
+const parseArgsEffect = Effect.fnUntraced(function* (argv: string[]) {
   const flags = new Map<string, string>();
   let json = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === "--json") { json = true; continue; }
-    if (!arg.startsWith("--")) throw new Error(`unexpected argument: ${arg}`);
+    if (!arg.startsWith("--")) return yield* usageError(`unexpected argument: ${arg}`);
     const value = argv[++i];
-    if (value === undefined) throw new Error(`${arg} needs a value`);
+    if (value === undefined) return yield* usageError(`${arg} needs a value`);
     flags.set(arg.slice(2), value);
   }
   const filter: Query = {};
@@ -31,13 +39,19 @@ export function parseArgs(argv: string[]): { filter: Query; json: boolean; path:
   if (flags.has("until")) filter.until = flags.get("until");
   if (flags.has("limit")) {
     const limit = Number(flags.get("limit"));
-    if (!isValidQueryLimit(limit)) throw new Error("--limit needs a positive whole number");
+    if (!isValidQueryLimit(limit)) return yield* usageError("--limit needs a positive whole number");
     filter.limit = limit;
   }
   for (const name of flags.keys()) {
-    if (!["thread", "target", "run", "since", "until", "limit", "path"].includes(name)) throw new Error(`unknown flag: --${name}`);
+    if (!["thread", "target", "run", "since", "until", "limit", "path"].includes(name)) return yield* usageError(`unknown flag: --${name}`);
   }
-  return { filter, json, path: flags.get("path") ?? defaultPath() };
+  const parsed: Parsed = { filter, json, path: flags.get("path") ?? defaultPath() };
+  return parsed;
+});
+
+/** Sync facade of parseArgsEffect: throws the ActionLogUsageError. */
+export function parseArgs(argv: string[]): Parsed {
+  return Effect.runSync(parseArgsEffect(argv));
 }
 
 /** One line per record: time, thread, run, agent, tool, target, result, snapshot. `-` marks an empty field. */
