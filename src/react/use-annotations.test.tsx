@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
 import { useEffect } from "react";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { useAnnotations } from "../react/index";
+import { useAnnotations } from "./index";
 
 afterEach(cleanup);
 

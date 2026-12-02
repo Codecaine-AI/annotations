@@ -8,7 +8,7 @@
  */
 
 import type { ReactNode } from "react";
-import { cn } from "../ui/cn";
+import { cn } from "../../effect/primitives";
 import { useTargeting, type TargetingOptions } from "./useTargeting";
 
 export interface TargetingLayerProps<TTarget> extends TargetingOptions<TTarget> {

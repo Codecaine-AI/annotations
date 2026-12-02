@@ -1,19 +1,12 @@
 {
   // Self-contained: annotations is its own repository and must typecheck
-  // standalone, so nothing is inherited from a parent tree.
+  // standalone, so nothing is inherited from a parent tree. The compiler
+  // options come from preset/tsconfig.base.json, the stack-port pins.
+  "extends": "./preset/tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "module": "ESNext",
-    "moduleResolution": "bundler",
     "jsx": "react-jsx",
-    "strict": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "verbatimModuleSyntax": true,
-    "noEmit": true,
     "rootDir": "src"
   },
   "include": ["src/**/*"],
