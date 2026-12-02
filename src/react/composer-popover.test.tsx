@@ -1,12 +1,18 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useRef, useState } from "react";
-import type { AnnotationPanelIntentOption } from "../react/index";
-import { AnnotationComposerPopover, DEFAULT_SKIP_SELECTOR } from "../react/index";
+import type { AnnotationPanelIntentOption } from "./index";
+import { AnnotationComposerPopover, DEFAULT_SKIP_SELECTOR } from "./index";
 
 afterEach(() => {
   cleanup();
 });
+
+/** The Effect UI view renders each event's update in a microtask: let it. */
+const flush = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 
 const TWO_INTENTS: AnnotationPanelIntentOption[] = [
   { value: "note", label: "Note", hint: "Just a note." },
@@ -113,8 +119,9 @@ function GeoHost({
 }
 
 describe("AnnotationComposerPopover", () => {
-  it("renders header label + textarea and no intent picker for the default single intent", () => {
+  it("renders header label + textarea and no intent picker for the default single intent", async () => {
     render(<Host />);
+    await flush();
 
     expect(popover()).toBeTruthy();
     expect(screen.getByText("Block p1")).toBeTruthy();
@@ -125,13 +132,15 @@ describe("AnnotationComposerPopover", () => {
     expect(popover()?.getAttribute("data-annotation-ui")).toBe("composer-popover");
   });
 
-  it("renders nothing without anchor elements", () => {
+  it("renders nothing without anchor elements", async () => {
     render(<Host anchored={false} />);
+    await flush();
     expect(popover()).toBeFalsy();
   });
 
-  it("shows the intent picker when two intent options are supplied", () => {
+  it("shows the intent picker when two intent options are supplied", async () => {
     render(<Host intentOptions={TWO_INTENTS} />);
+    await flush();
     expect(intentButtons().length).toBe(2);
     expect(screen.getByText("Note")).toBeTruthy();
     expect(screen.getByText("Agent request")).toBeTruthy();
@@ -147,11 +156,15 @@ describe("AnnotationComposerPopover", () => {
         }}
       />,
     );
+    await flush();
 
     fireEvent.click(screen.getByText("Agent request"));
+    await flush();
     const textarea = popover()!.querySelector("textarea") as HTMLTextAreaElement;
-    fireEvent.change(textarea, { target: { value: "  Tighten this section.  " } });
+    fireEvent.input(textarea, { target: { value: "  Tighten this section.  " } });
+    await flush();
     fireEvent.click(screen.getByText("Annotate"));
+    await flush();
 
     await waitFor(() => {
       expect(received).toEqual({ body: "Tighten this section.", intent: "agent-request" });
@@ -169,17 +182,20 @@ describe("AnnotationComposerPopover", () => {
         }}
       />,
     );
+    await flush();
 
     const textarea = popover()!.querySelector("textarea") as HTMLTextAreaElement;
-    fireEvent.change(textarea, { target: { value: "Fix the intro" } });
+    fireEvent.input(textarea, { target: { value: "Fix the intro" } });
+    await flush();
     fireEvent.keyDown(textarea, { key: "Enter", metaKey: true });
+    await flush();
 
     await waitFor(() => {
       expect(received).toEqual({ body: "Fix the intro", intent: "agent-request" });
     });
   });
 
-  it("fires onCancel from the header X button", () => {
+  it("fires onCancel from the header X button", async () => {
     let cancelled = false;
     render(
       <Host
@@ -188,12 +204,15 @@ describe("AnnotationComposerPopover", () => {
         }}
       />,
     );
+    await flush();
     fireEvent.click(screen.getByLabelText("Cancel"));
+    await flush();
     expect(cancelled).toBe(true);
   });
 
-  it("injects the self-contained stylesheet alongside the popover", () => {
+  it("injects the self-contained stylesheet alongside the popover", async () => {
     render(<Host />);
+    await flush();
     const style = document.querySelector('style[data-annotation-ui="style"]');
     expect(style).toBeTruthy();
     expect(style?.textContent).toContain("[data-annotation-composer]");
@@ -204,6 +223,7 @@ describe("AnnotationComposerPopover", () => {
 
   it("positions below the anchor union rect (top = bottom + 8, anchor-left)", async () => {
     render(<GeoHost anchorTop={100} anchorBottom={120} />);
+    await flush();
 
     await waitFor(() => {
       const node = popover() as HTMLElement;
@@ -215,6 +235,7 @@ describe("AnnotationComposerPopover", () => {
 
   it("flips above the anchor when below overflows the container and there is room above", async () => {
     render(<GeoHost anchorTop={580} anchorBottom={595} />);
+    await flush();
 
     await waitFor(() => {
       const node = popover() as HTMLElement;
@@ -224,7 +245,7 @@ describe("AnnotationComposerPopover", () => {
     });
   });
 
-  it("renders a scope breadcrumb for 2+ scopes with the active segment marked", () => {
+  it("renders a scope breadcrumb for 2+ scopes with the active segment marked", async () => {
     render(
       <Host
         scopes={[
@@ -235,6 +256,7 @@ describe("AnnotationComposerPopover", () => {
         activeScopeKey="item-3"
       />,
     );
+    await flush();
 
     const segments = document.querySelectorAll("[data-annotation-scope]");
     expect(segments.length).toBe(3);
@@ -246,7 +268,7 @@ describe("AnnotationComposerPopover", () => {
     expect(document.querySelector("[data-annotation-scopes]")).toBeTruthy();
   });
 
-  it("breadcrumb segments are real buttons whose clicks never reach a host capture-phase pin handler", () => {
+  it("breadcrumb segments are real buttons whose clicks never reach a host capture-phase pin handler", async () => {
     // Regression: hosts pin targets in a capture-phase click handler that
     // skip-lists DEFAULT_SKIP_SELECTOR (prompt-kit's lab). A breadcrumb
     // click must fire onScopeChange and be invisible to that handler — the
@@ -274,6 +296,7 @@ describe("AnnotationComposerPopover", () => {
         />
       </div>,
     );
+    await flush();
 
     const segment = document.querySelector<HTMLElement>(
       '[data-annotation-scope="list-1"]',
@@ -283,19 +306,22 @@ describe("AnnotationComposerPopover", () => {
     expect(segment!.getAttribute("type")).toBe("button");
 
     fireEvent.click(segment!);
+    await flush();
     expect(changed as string | null).toBe("list-1");
     expect(pins).toBe(0);
   });
 
-  it("falls back to the plain targetLabel for absent or single-entry scopes", () => {
+  it("falls back to the plain targetLabel for absent or single-entry scopes", async () => {
     const { unmount } = render(
       <Host scopes={[{ key: "item-3", label: "List item" }]} activeScopeKey="item-3" />,
     );
+    await flush();
     expect(document.querySelector("[data-annotation-scopes]")).toBeFalsy();
     expect(document.querySelector("[data-annotation-composer-label]")?.textContent).toBe("Block p1");
     unmount();
 
     render(<Host />);
+    await flush();
     expect(document.querySelector("[data-annotation-scopes]")).toBeFalsy();
     expect(document.querySelector("[data-annotation-composer-label]")?.textContent).toBe("Block p1");
   });
@@ -308,10 +334,13 @@ describe("AnnotationComposerPopover", () => {
         }}
       />,
     );
+    await flush();
 
     const textarea = popover()!.querySelector("textarea") as HTMLTextAreaElement;
-    fireEvent.change(textarea, { target: { value: "Fix it" } });
+    fireEvent.input(textarea, { target: { value: "Fix it" } });
+    await flush();
     fireEvent.click(screen.getByText("Annotate"));
+    await flush();
 
     await waitFor(() => {
       expect(screen.getByText("backend down")).toBeTruthy();

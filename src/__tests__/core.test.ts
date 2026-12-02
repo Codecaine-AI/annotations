@@ -207,7 +207,7 @@ describe("createAnnotationSchema — replies", () => {
 
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.document.annotations[0].replies).toEqual([
+      expect(result.document.annotations[0]!.replies).toEqual([
         {
           id: "r1",
           author: "agent",
@@ -296,7 +296,7 @@ describe("createAnnotationSchema — replies", () => {
     });
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect("replies" in result.document.annotations[0]).toBe(false);
+      expect("replies" in result.document.annotations[0]!).toBe(false);
       expect(result.document.annotations[0]).toEqual(annotation({}) as never);
     }
   });

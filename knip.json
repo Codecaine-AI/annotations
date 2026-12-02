@@ -1,0 +1,28 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreBinaries": [
+    "shasum",
+    "gh"
+  ],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "src/index.ts",
+        "src/core/index.ts",
+        "src/effect/index.ts",
+        "src/react/index.ts",
+        "happydom.ts",
+        "src/**/*.test.ts",
+        "src/**/*.test.tsx"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "src/**/*.tsx",
+        "*.ts"
+      ],
+      "ignoreDependencies": [
+        "@effect/language-service"
+      ]
+    }
+  }
+}

@@ -1,11 +1,17 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Annotation } from "../core/index";
-import { AnnotationComposerPopover, AnnotationPanel } from "../react/index";
+import { AnnotationComposerPopover, AnnotationPanel } from "./index";
 
 afterEach(() => {
   cleanup();
 });
+
+/** The Effect UI view renders each event's update in a microtask: let it. */
+const flush = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 
 type TestTarget = { kind: "block"; blockId: string };
 
@@ -42,14 +48,16 @@ describe("AnnotationPanel", () => {
         onClearSelection={noop}
       />,
     );
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "First row" } });
+    fireEvent.input(screen.getByRole("textbox"), { target: { value: "First row" } });
+    await flush();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Post annotation" }));
+      await flush();
     });
     expect(targets).toEqual([0]);
   });
 
-  it("renders an empty state when there are no annotations and no selection", () => {
+  it("renders an empty state when there are no annotations and no selection", async () => {
     render(
       <AnnotationPanel<TestTarget>
         annotations={[]}
@@ -64,7 +72,7 @@ describe("AnnotationPanel", () => {
     expect(screen.getByText(/No annotations yet/)).toBeTruthy();
   });
 
-  it("groups annotations by target with open counts and target data attributes", () => {
+  it("groups annotations by target with open counts and target data attributes", async () => {
     render(
       <AnnotationPanel<TestTarget>
         annotations={[
@@ -111,11 +119,14 @@ describe("AnnotationPanel", () => {
     const agentToggle = screen.getByText("Agent request");
     expect(agentToggle.closest("button")?.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(agentToggle);
+    await flush();
     expect(agentToggle.closest("button")?.getAttribute("aria-pressed")).toBe("true");
 
     const textarea = document.querySelector("textarea") as HTMLTextAreaElement;
-    fireEvent.change(textarea, { target: { value: "  Please refactor this block.  " } });
+    fireEvent.input(textarea, { target: { value: "  Please refactor this block.  " } });
+    await flush();
     fireEvent.click(screen.getByText("Post annotation"));
+    await flush();
 
     await waitFor(() => {
       expect(received).toEqual({
@@ -143,12 +154,13 @@ describe("AnnotationPanel", () => {
       />,
     );
     fireEvent.click(screen.getByText("Resolve"));
+    await flush();
     await waitFor(() => {
       expect(resolvedId).toBe("c1");
     });
   });
 
-  it("hides the composer and shows custom empty state with showComposer={false}", () => {
+  it("hides the composer and shows custom empty state with showComposer={false}", async () => {
     render(
       <AnnotationPanel<TestTarget>
         annotations={[]}
@@ -192,15 +204,17 @@ describe("AnnotationPanel", () => {
     expect(document.querySelector("[data-plannotator-intent]")).toBeFalsy();
 
     const textarea = document.querySelector("textarea") as HTMLTextAreaElement;
-    fireEvent.change(textarea, { target: { value: "Do the thing" } });
+    fireEvent.input(textarea, { target: { value: "Do the thing" } });
+    await flush();
     fireEvent.click(screen.getByText("Post annotation"));
+    await flush();
 
     await waitFor(() => {
       expect(received).toEqual({ body: "Do the thing", intent: "agent-request" });
     });
   });
 
-  it("renders an annotation's replies as a read-only thread without onAddReply", () => {
+  it("renders an annotation's replies as a read-only thread without onAddReply", async () => {
     render(
       <AnnotationPanel<TestTarget>
         annotations={[
@@ -239,7 +253,7 @@ describe("AnnotationPanel", () => {
     expect(document.querySelector("[data-plannotator-reply-open]")).toBeFalsy();
   });
 
-  it("shows the Reply affordance only for open annotations when onAddReply is provided", () => {
+  it("shows the Reply affordance only for open annotations when onAddReply is provided", async () => {
     render(
       <AnnotationPanel<TestTarget>
         annotations={[
@@ -259,7 +273,7 @@ describe("AnnotationPanel", () => {
     const openButtons = document.querySelectorAll("[data-plannotator-reply-open]");
     expect(openButtons.length).toBe(1);
     expect(
-      openButtons[0].closest("[data-plannotator-annotation-id]")?.getAttribute("data-plannotator-annotation-id"),
+      openButtons[0]!.closest("[data-plannotator-annotation-id]")?.getAttribute("data-plannotator-annotation-id"),
     ).toBe("c1");
   });
 
@@ -281,10 +295,13 @@ describe("AnnotationPanel", () => {
     );
 
     fireEvent.click(document.querySelector("[data-plannotator-reply-open]")!);
+    await flush();
     const composer = document.querySelector("[data-plannotator-reply-composer]")!;
     const textarea = composer.querySelector("textarea") as HTMLTextAreaElement;
-    fireEvent.change(textarea, { target: { value: "  Also fix the heading.  " } });
+    fireEvent.input(textarea, { target: { value: "  Also fix the heading.  " } });
+    await flush();
     fireEvent.click(document.querySelector("[data-plannotator-reply-submit]")!);
+    await flush();
 
     await waitFor(() => {
       expect(received).toEqual({ annotationId: "c1", body: "Also fix the heading." });
@@ -312,11 +329,14 @@ describe("AnnotationPanel", () => {
     );
 
     fireEvent.click(document.querySelector("[data-plannotator-reply-open]")!);
+    await flush();
     const textarea = document
       .querySelector("[data-plannotator-reply-composer]")!
       .querySelector("textarea") as HTMLTextAreaElement;
-    fireEvent.change(textarea, { target: { value: "Ship it" } });
+    fireEvent.input(textarea, { target: { value: "Ship it" } });
+    await flush();
     fireEvent.keyDown(textarea, { key: "Enter", metaKey: true });
+    await flush();
 
     await waitFor(() => {
       expect(received).toEqual({ annotationId: "c1", body: "Ship it" });
@@ -340,11 +360,14 @@ describe("AnnotationPanel", () => {
     );
 
     fireEvent.click(document.querySelector("[data-plannotator-reply-open]")!);
+    await flush();
     const textarea = document
       .querySelector("[data-plannotator-reply-composer]")!
       .querySelector("textarea") as HTMLTextAreaElement;
-    fireEvent.change(textarea, { target: { value: "Try this" } });
+    fireEvent.input(textarea, { target: { value: "Try this" } });
+    await flush();
     fireEvent.click(document.querySelector("[data-plannotator-reply-submit]")!);
+    await flush();
 
     await waitFor(() => {
       expect(screen.getByText("reply backend down")).toBeTruthy();
@@ -353,7 +376,7 @@ describe("AnnotationPanel", () => {
     expect(textarea.value).toBe("Try this");
   });
 
-  it("renders a target-removed badge and reason for annotations listed in danglingReasons", () => {
+  it("renders a target-removed badge and reason for annotations listed in danglingReasons", async () => {
     render(
       <AnnotationPanel<TestTarget>
         annotations={[annotation()]}
@@ -393,11 +416,16 @@ it.each(["resolves", "rejects"] as const)(
     );
 
     const [first, second] = screen.getAllByRole("button", { name: "Reply" });
-    fireEvent.click(first);
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "First draft" } });
+    fireEvent.click(first!);
+    await flush();
+    fireEvent.input(screen.getByRole("textbox"), { target: { value: "First draft" } });
+    await flush();
     fireEvent.click(document.querySelector("[data-plannotator-reply-submit]")!);
-    fireEvent.click(second);
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Second draft" } });
+    await flush();
+    fireEvent.click(second!);
+    await flush();
+    fireEvent.input(screen.getByRole("textbox"), { target: { value: "Second draft" } });
+    await flush();
     await act(async () => settle());
 
     expect(screen.queryByDisplayValue("Second draft")).toBeTruthy();
@@ -425,21 +453,29 @@ it.each(["resolves", "rejects"] as const)(
         }}
       />,
     );
-    const openAndType = (value: string) => {
+    const openAndType = async (value: string) => {
       fireEvent.click(screen.getByRole("button", { name: "Reply" }));
-      fireEvent.change(screen.getByRole("textbox"), { target: { value } });
+      await flush();
+      fireEvent.input(screen.getByRole("textbox"), { target: { value } });
+      await flush();
     };
     const shortcut = () => fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter", metaKey: true });
 
     try {
-      openAndType("First draft");
+      await openAndType("First draft");
+      await flush();
       fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+      await flush();
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-      openAndType("Replacement draft");
+      await flush();
+      await openAndType("Replacement draft");
+      await flush();
 
       const submit = document.querySelector("[data-plannotator-reply-submit]")!;
       fireEvent.click(submit);
+      await flush();
       shortcut();
+      await flush();
       expect(posted).toEqual(["First draft"]);
       expect(submit.hasAttribute("disabled")).toBe(true);
 
@@ -487,15 +523,21 @@ it.each(["panel", "popover", "reply"] as const)(
 
     try {
       const ui = render(view(false));
+      await flush();
       if (editor === "reply") fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+      await flush();
       const draft = screen.getByRole("textbox");
-      fireEvent.change(draft, { target: { value: "Ready to send" } });
+      fireEvent.input(draft, { target: { value: "Ready to send" } });
+      await flush();
       const shortcut = () => fireEvent.keyDown(draft, { key: "Enter", ctrlKey: true });
       shortcut();
+      await flush();
       if (editor !== "reply") ui.rerender(view(true));
+      await flush();
       const submit = screen.getByRole("button", { name: editor === "reply" ? "Replying..." : "Posting..." });
       expect(submit.hasAttribute("disabled")).toBe(true);
       shortcut();
+      await flush();
       expect(submissions).toBe(1);
     } finally {
       await act(async () => finish());

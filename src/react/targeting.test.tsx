@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import type { ResolvedTarget } from "../react/index";
-import { TARGETING_CSS, TargetingLayer, useTargeting } from "../react/index";
+import type { ResolvedTarget } from "./index";
+import { TARGETING_CSS, TargetingLayer, useTargeting } from "./index";
 
 afterEach(() => {
   cleanup();

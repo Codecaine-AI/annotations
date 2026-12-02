@@ -1,15 +1,15 @@
 # Agent notes
 
 ## Test commands
-Run every command from the repo root. Annotations and `packages/*` are Codecaine core workspace members, so install with `bun install` at the core root. Packages resolve dependencies from core's `node_modules`.
+Run every command from the repo root. Annotations and `packages/*` are Codecaine core workspace members, so install with `bun install` at the core root. Packages resolve dependencies from core's `node_modules`. In a fresh clone, run `bun run mirror` first: it downloads the pinned `@effect/ui` tarball into `.mirror/`.
 
-**Tier 1, every change:** `bun run typecheck` (and `bun run --cwd packages/<name> typecheck` for a package change), then the focused command for each changed test or its owner: `bun test ./<file>` from the repo root, or `bun test <file>` from the package folder.
+**Tier 1, every change:** `bun run typecheck`, the gate (`bun <stack-port>/packages/gate/src/bin.ts --root .`, 0 findings) (and `bun run --cwd packages/<name> typecheck` for a package change), then the focused command for each changed test or its owner: `bun test ./<file>` from the repo root, or `bun test <file>` from the package folder.
 
 **Tier 2, before a PR:** there is no changed-files gate and no CI. Diff base: `origin/main`. Run the full suite of every area the diff touches:
 
 | Area | Owns | Command | Size, wall time |
 |---|---|---|---|
-| `src` | `@codecaine-ai/annotations`: core schema (`/core`), React panel, composer, targeting layer (`/react`) | `bun test ./src` | 4 files, 66 tests, under 1 s |
+| `src` | `@codecaine-ai/annotations`: core schema (`/core`), Effect UI panel, composer and targeting mount (`/effect`), the React mount entry (`/react`) | `bun test ./src` | 8 files, 101 tests, about 15 s (the browser check drives Chromium) |
 | `packages/action-log` | `@codecaine-ai/action-log`: action log writer, schema, query CLI | `bun run --cwd packages/action-log test` | 2 files, 11 tests, under 1 s |
 | `packages/dispatcher` | Annotation dispatcher: surfaces, canvas, docs and prompt sources, T3 launch | `bun run --cwd packages/dispatcher test` | 5 files, 33 tests, about 5 s |
 
@@ -27,9 +27,10 @@ Routing rules:
 
 | Flow | Keeper |
 |---|---|
-| Click a target and get its resolved target | `src/__tests__/targeting.test.tsx` "fires onTargetSelect with the resolved target on click" |
-| Write a note and save it with its intent | `src/__tests__/react-panel.test.tsx` "submits the composer with the toggled intent, then clears the selection" |
-| Reply to an annotation | `src/__tests__/react-panel.test.tsx` "submits a trimmed reply body to onAddReply and clears the inline composer" |
+| Click a target and get its resolved target | `src/react/targeting.test.tsx` "fires onTargetSelect with the resolved target on click" |
+| Write a note and save it with its intent | `src/react/react-panel.test.tsx` "submits the composer with the toggled intent, then clears the selection" |
+| Reply to an annotation | `src/react/react-panel.test.tsx` "submits a trimmed reply body to onAddReply and clears the inline composer" |
+| The React mount entry mounts, calls back and unmounts with no leak | `src/effect/mounts.browser.test.ts` "the React panel and popover mount in place, call the host back, and unmount with nothing left" |
 | A harness writes the action log and the CLI queries it | `packages/action-log/src/cli.test.ts` "query prints one line per record, filtered by thread, target or time, and JSON lines on request" |
 | A docs, board or prompt request starts a thread and gets the system reply | `packages/dispatcher/src/docs.test.ts` "a request on a page with no thread starts one, binds it, and tells the Lab", `canvas.test.ts` "a board request starts a thread in the canvas project, binds it, and posts the system reply on the board", `prompt.test.ts` "a prompt request starts a thread in the prompt-kit project, binds it, and posts the system reply" |
 

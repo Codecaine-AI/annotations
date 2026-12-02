@@ -22,7 +22,32 @@ exist today:
 | --- | --- |
 | `@codecaine-ai/annotations` | Re-exports `./core` |
 | `@codecaine-ai/annotations/core` | Schema engine — no React |
-| `@codecaine-ai/annotations/react` | Panel, hooks, targeting overlays, composer popover |
+| `@codecaine-ai/annotations/effect` | Effect UI panel, composer popover and `TrackTargets` mount |
+| `@codecaine-ai/annotations/react` | The mount entry for React hosts: the panel, composer popover and targeting hook as React wrappers over the Effect UI views, plus the headless hooks |
+
+The UI is Effect UI (`src/effect`). The targeting itself is one controller with
+no framework (`src/targeting`), which the Effect UI `TrackTargets` mount and the
+React `useTargeting` hook both drive. `./react` stays while a React host embeds
+the panel (docs-system's docs-viewer): its props cross into the Effect UI view
+as Schema-encoded data, its Promise callbacks become the `AnnotationHost` and
+`ComposerHost` services, and unmount leaves nothing behind
+(`src/effect/mounts.browser.test.ts`). Wave 5 deletes `./react` when its last
+React host flips.
+
+## Effect UI
+
+- `AnnotationPanel` — props `AnnotationPanelProps`: each `AnnotationRow`
+  carries its target's `targetKey`, `targetLabel` and `danglingReason`, so the
+  panel never sees a target. `canFocusTarget`, `canRunAgent`, `canUndoPatch`
+  and `canReply` say which host features exist. Events:
+  `RequestedClearSelection`, `RequestedFocusTarget({ annotationId })`. The
+  host provides `AnnotationHost` (the writes) and `HostSlots.none`.
+- `AnnotationComposerPopover` — props `AnnotationComposerPopoverProps`
+  (`hasAnchors`, `anchorsVersion`, `targetLabel`, `scopes`, ...). Events:
+  `RequestedCancel`, `RequestedScope({ key })`. The host provides
+  `ComposerHost` (the anchors and the write).
+- `TrackTargets({ options })` — the targeting mount for a `position: relative`
+  container. It reports `SelectedTarget` and `SelectedRange`.
 
 ## Core
 
@@ -189,5 +214,7 @@ decodes what the model stores.
 ## Development
 
 This package is a member of the Core bun meta-workspace — install from
-`Core/` (`bun install`), see `../DEVELOPMENT.md`. Tests: `bun test` (happy-dom
-for the React suites).
+`Core/` (`bun install`), see `../DEVELOPMENT.md`. Run `bun run mirror` first in
+a fresh clone: it downloads the pinned `@effect/ui` tarball into `.mirror/`.
+Tests: `bun test ./src` (happy-dom for the React and Scene suites, Chromium
+from Playwright for `src/effect/mounts.browser.test.ts`).

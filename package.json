@@ -16,23 +16,30 @@
   "exports": {
     ".": "./src/index.ts",
     "./core": "./src/core/index.ts",
+    "./effect": "./src/effect/index.ts",
     "./react": "./src/react/index.ts"
   },
   "scripts": {
+    "mirror": "gh release download effect-ui-9a74c82 -R Codecaine-AI/stack-port -D .mirror --skip-existing -p \"effect-ui-0.0.0-*\" && shasum -a 256 -c mirror.sha256",
     "test": "bun test src",
     "typecheck": "bunx --bun tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@effect/ui": "file:.mirror/effect-ui-0.0.0-9a74c82.tgz",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "lucide-react": "^0.563.0",
+    "effect": "4.1.6",
     "tailwind-merge": "^3.4.0"
   },
   "peerDependencies": {
-    "react": "^19"
+    "react": "^19",
+    "react-dom": "^19"
   },
   "peerDependenciesMeta": {
     "react": {
+      "optional": true
+    },
+    "react-dom": {
       "optional": true
     }
   },
@@ -43,7 +50,7 @@
     "@types/bun": "latest",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "happy-dom": "^20.9.0",
+    "playwright": "1.64.1",
     "react": "^19",
     "react-dom": "^19",
     "typescript": "^5"

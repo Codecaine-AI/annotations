@@ -1,0 +1,17 @@
+{
+  "lane": "all",
+  "exclude": [
+    "packages/action-log",
+    "packages/dispatcher",
+    "scripts",
+    "src/lib/invariant.ts",
+    "src/react"
+  ],
+  "reason": {
+    "packages/action-log": "Not in this UI flip (batch 5.4): the action-log writer and CLI have no UI, and their Effect half was never ported in batch 1.8. The lead holds it for its own Effect lane.",
+    "packages/dispatcher": "Not in this UI flip (batch 5.4): the request dispatcher service has no UI, and its Effect half was never ported in batch 1.8. The lead holds it for its own Effect lane.",
+    "scripts": "Not in a port batch: the Python guard harness for the action-log CLI and the dispatcher, with its JavaScript fixture.",
+    "src/react": "The one mount entry for React hosts (wave 4): React wrappers around the Effect UI views and the targeting controller. Wave 5 deletes it when the last React host flips.",
+    "src/lib/invariant.ts": "The copy of @codecaine/invariant, the one module that may throw (plan question Q3)."
+  }
+}

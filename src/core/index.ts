@@ -10,6 +10,8 @@
  * plain strings so hosts can narrow them.
  */
 
+import { invariant } from "../lib/invariant";
+
 export type AnnotationIntent = string;
 export type AnnotationStatus = string;
 
@@ -159,7 +161,8 @@ export function createAnnotationSchema<TTarget extends { kind: string }>(
 
   function requireAdapter(kind: string): TargetAdapter<any, any> {
     const adapter = adaptersByKind.get(kind);
-    if (!adapter) throw new Error(`No annotation target adapter for kind "${kind}".`);
+    // A validated document holds only the kinds of the configured adapters.
+    invariant(adapter, `No annotation target adapter for kind "${kind}".`);
     return adapter;
   }
 

@@ -1,0 +1,81 @@
+/**
+ * The annotation UI's primitives as view functions: the button, badge and
+ * textarea variants the panel and the composer use, with class strings
+ * identical to the shadcn-style primitives in host apps, so the UI renders
+ * the same when a host's Tailwind theme is present. Each returns its builder,
+ * so the caller adds handlers and children.
+ */
+import type { Html } from "@effect/ui/html";
+import { cva } from "class-variance-authority";
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
+
+export const cn = (...inputs: ReadonlyArray<ClassValue>) => twMerge(clsx(inputs));
+
+const buttonVariants = cva(
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium font-sans transition-all disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
+  {
+    variants: {
+      variant: {
+        default: "bg-primary text-primary-foreground hover:bg-primary/90",
+        ghost: "hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50",
+      },
+      size: {
+        default: "h-9 px-4 py-2 has-[>svg]:px-3",
+        xs: "h-6 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-8 rounded-md gap-1.5 px-3 has-[>svg]:px-2.5",
+      },
+    },
+    defaultVariants: { variant: "default", size: "default" },
+  },
+);
+
+const badgeVariants = cva(
+  "inline-flex items-center justify-center rounded-md border border-transparent px-2 py-0.5 text-xs font-medium font-display uppercase tracking-wider w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive transition-[color,box-shadow] overflow-hidden",
+  {
+    variants: {
+      variant: {
+        default: "bg-primary text-primary-foreground [a&]:hover:bg-primary/90",
+        secondary: "bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/90",
+        destructive:
+          "bg-destructive text-white [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60",
+        outline: "border-border text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
+      },
+    },
+    defaultVariants: { variant: "default" },
+  },
+);
+
+const TEXTAREA_CLASS = [
+  "placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground dark:bg-input/30 border-input field-sizing-content min-h-16 w-full min-w-0 rounded-md border bg-transparent px-3 py-2 text-base transition-[color,box-shadow] outline-none disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
+  "focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]",
+  "aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
+];
+
+export const Button = <M>(
+  h: Html.H<M>,
+  options: { readonly variant?: "default" | "ghost"; readonly size?: "default" | "xs" | "sm"; readonly className?: string } = {},
+) => {
+  const variant = options.variant ?? "default";
+  const size = options.size ?? "default";
+  return h.button
+    .attr("type", "button")
+    .attr("data-slot", "button")
+    .attr("data-variant", variant)
+    .attr("data-size", size)
+    .class(cn(buttonVariants({ variant, size, className: options.className })));
+};
+
+export const Badge = <M>(
+  h: Html.H<M>,
+  options: { readonly variant?: "default" | "secondary" | "destructive" | "outline"; readonly className?: string } = {},
+) => {
+  const variant = options.variant ?? "default";
+  return h.span
+    .attr("data-slot", "badge")
+    .attr("data-variant", variant)
+    .class(cn(badgeVariants({ variant }), options.className));
+};
+
+export const Textarea = <M>(h: Html.H<M>, className: string) =>
+  h.textarea.attr("data-slot", "textarea").class(cn(...TEXTAREA_CLASS, className));
