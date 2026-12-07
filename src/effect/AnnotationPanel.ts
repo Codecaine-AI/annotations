@@ -16,6 +16,7 @@
  * compat surface inherited from the docs-system Plannotator; hosts (and their
  * tests) select on them.
  */
+import { placeAttrs } from "@codecaine-ai/design-system/place";
 import { Command, Component, Mount, UiSchema } from "@effect/ui";
 import { Html, HtmlCommand } from "@effect/ui/html";
 import { Effect, Layer, Schema } from "effect";
@@ -381,6 +382,7 @@ const panelView = AnnotationPanelDef.view((h, model) => {
     const agentError = model.agentErrors[annotation.id];
     return h.div
       .key(annotation.id)
+      .attrs(placeAttrs("annotation", annotation.id))
       .class("flex flex-col gap-1 rounded-sm border bg-muted/20 p-2")
       .attr("data-plannotator-annotation-id", annotation.id)
       .attr("data-plannotator-annotation-status", annotation.status)
