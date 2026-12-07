@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { checkPlaceIds, type PlaceTestElement } from "@codecaine-ai/design-system/place";
 import { Component } from "@effect/ui";
 import { HtmlCommand } from "@effect/ui/html";
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing";
@@ -89,6 +90,10 @@ describe("AnnotationPanel", () => {
           .click(HtmlLocator.role("button", { name: "Block p1" }))
           .emitted(Events.RequestedFocusTarget({ annotationId: "c1" }));
         expect(s.all(Locator.attr("data-plannotator-target"))).toHaveLength(2);
+        // Each card names the annotation it shows, resolved and dangling ones too.
+        expect(s.all(Locator.attr("data-plannotator-annotation-id")).map((card) => card.attrs?.["id"]))
+          .toEqual(["annotation:c1", "annotation:c2", "annotation:c3"]);
+        expect(checkPlaceIds(s.root as PlaceTestElement)).toEqual([]);
       }),
     ));
 

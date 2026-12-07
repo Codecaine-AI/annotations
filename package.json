@@ -30,7 +30,11 @@
     "effect": "4.1.6",
     "tailwind-merge": "^3.4.0"
   },
+  "peerDependencies": {
+    "@codecaine-ai/design-system": "^0.2.2"
+  },
   "devDependencies": {
+    "@codecaine-ai/design-system": "workspace:*",
     "@happy-dom/global-registrator": "^20.9.0",
     "@types/bun": "latest",
     "playwright": "1.64.1",
