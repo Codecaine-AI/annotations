@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
-// The repo root preloads happy-dom for the React tests. These tests spawn
+// The repo root preloads happy-dom for the Scene tests. These tests spawn
 // processes and read their streams, so they need Bun's own Response back.
 if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister();
 

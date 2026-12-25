@@ -21,7 +21,7 @@ exist today:
 | Import | Contents |
 | --- | --- |
 | `@codecaine-ai/annotations` | Re-exports `./core` |
-| `@codecaine-ai/annotations/core` | Schema engine — no React |
+| `@codecaine-ai/annotations/core` | Schema engine — no UI |
 | `@codecaine-ai/annotations/effect` | Effect UI panel, composer popover and `TrackTargets` mount |
 
 The UI is Effect UI (`src/effect`). The targeting itself is one controller with
@@ -144,7 +144,7 @@ One page of rules every zone follows:
 
 ### Cross-surface standard
 
-The Core pointer page is [Annotate-Agent UX](https://github.com/Codecaine-AI/codecaine-core/blob/main/docs/annotate-agent-ux.md).
+The Core pointer page is [Annotate-Agent UX](https://github.com/Codecaine-AI/codecaine-core/tree/main/docs/10-annotate-agent-ux).
 
 ## Styling: self-contained by design
 
@@ -180,7 +180,7 @@ package renders carries `data-annotation-ui` and is skip-listed from targeting
    resource id, not only the leaf).
 2. Implement `TargetAdapter` per kind; `dangling` returns `"skip"` while your
    index is still loading so annotations never flash "removed" during load.
-3. Build a schema instance and wire `useTargeting` + `AnnotationComposerPopover`
+3. Build a schema instance and wire `TrackTargets` + `AnnotationComposerPopover`
    + `AnnotationPanel` with your `resolveTarget`. Persistence stays yours —
    the package never talks to a server.
 

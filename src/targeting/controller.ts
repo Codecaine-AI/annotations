@@ -43,7 +43,7 @@ export interface TargetingOptions<TTarget> {
    */
   onRangeSelect?: ((selection: { range: Range; text: string }) => void) | undefined;
   /**
-   * Modifier gating `onRangeSelect`. Default `"none"` — every non-collapsed
+   * Modifier gating the range report. Default `"none"` — every non-collapsed
    * selection fires (the original behavior). `"meta"` accepts either the meta
    * key (Cmd on macOS) or Ctrl, so one setting covers both platforms. A
    * mouse drag counts as modified when the modifier was held at ANY point of
@@ -100,8 +100,6 @@ interface TargetingKeyEvent {
 export interface TargetingController<TTarget> {
   /** Applies new options, as a re-render of the host does. */
   readonly update: (options: TargetingOptions<TTarget>) => void;
-  /** The host's result for the hovered target, or null. */
-  readonly hoverTarget: () => ResolvedTarget<TTarget> | null;
   readonly mouseDown: (event: TargetingMouseEvent) => void;
   readonly mouseMove: (event: TargetingMouseEvent) => void;
   readonly mouseLeave: () => void;
@@ -112,7 +110,7 @@ export interface TargetingController<TTarget> {
   readonly dispose: () => void;
 }
 
-type Hover<TTarget> = { result: ResolvedTarget<TTarget>; elements: HTMLElement[]; label: string };
+type Hover = { elements: HTMLElement[]; label: string };
 
 /**
  * The container plus every scrolling ancestor (overflow auto/scroll/overlay).
@@ -171,7 +169,7 @@ function rangeModifierHeld(modifier: RangeModifier, event: TargetingKeyEvent): b
   }
 }
 
-/** The window's selection: the one a page script, or a test stub, replaces. */
+/** The window's selection: the one a page script replaces. */
 function selectionOf(container: HTMLElement): Selection | null {
   const doc = container.ownerDocument;
   return doc.defaultView ? doc.defaultView.getSelection() : doc.getSelection();
@@ -199,13 +197,12 @@ const placeRing = (ring: HTMLElement, rect: OverlayRect) => {
 export function createTargetingController<TTarget>(
   container: HTMLElement,
   initial: TargetingOptions<TTarget>,
-  onHoverChange?: (hover: ResolvedTarget<TTarget> | null) => void,
 ): TargetingController<TTarget> {
   const doc = container.ownerDocument;
   const win = doc.defaultView;
 
   let options: TargetingOptions<TTarget> = { ...initial, active: false };
-  let hover: Hover<TTarget> | null = null;
+  let hover: Hover | null = null;
   let selectedElements: HTMLElement[] | null = null;
   let hoverRect: OverlayRect | null = null;
   let selectedRect: OverlayRect | null = null;
@@ -313,11 +310,8 @@ export function createTargetingController<TTarget>(
 
   const measure = () => {
     if (disposed) return;
-    const nextHoverRect = hover ? measureUnionRect(hover.elements, container) : null;
-    if (!rectsEqual(hoverRect, nextHoverRect)) hoverRect = nextHoverRect;
-    const nextSelectedRect =
-      selectedElements && selectedElements.length > 0 ? measureUnionRect(selectedElements, container) : null;
-    if (!rectsEqual(selectedRect, nextSelectedRect)) selectedRect = nextSelectedRect;
+    hoverRect = hover ? measureUnionRect(hover.elements, container) : null;
+    selectedRect = selectedElements ? measureUnionRect(selectedElements, container) : null;
     render();
   };
 
@@ -340,10 +334,9 @@ export function createTargetingController<TTarget>(
 
   // ---- state changes -------------------------------------------------------
 
-  const setHover = (next: Hover<TTarget> | null) => {
+  const setHover = (next: Hover | null) => {
     if (hover === next) return;
     hover = next;
-    onHoverChange?.(next?.result ?? null);
     measureSoon();
   };
 
@@ -377,9 +370,8 @@ export function createTargetingController<TTarget>(
     onRangeSelect({ range, text: selection.toString() });
     // Annotate mode annotates: once the range is reported (whether or not the
     // host pinned it), the native selection has served its purpose. Clearing
-    // it here keeps the document free of lingering highlights. (Guarded:
-    // test-stubbed selections may not implement removeAllRanges.)
-    if (typeof selection.removeAllRanges === "function") selection.removeAllRanges();
+    // it here keeps the document free of lingering highlights.
+    selection.removeAllRanges();
   };
 
   // ---- listeners while active ----------------------------------------------
@@ -390,14 +382,13 @@ export function createTargetingController<TTarget>(
     // event), and the live ring must not stick around. Window-level and in
     // bubble phase, so the container's own mouseup (which reads the drag
     // state) has already run.
-    const clear = () => clearDrag();
     // A fresh pointer can produce a click even when the layer never sees a
     // mousedown, such as a touch tap or a child that stops mouse events.
     const clearCompanionClick = () => {
       rangeReleaseOwnsClick = false;
     };
     doc.addEventListener("pointerdown", clearCompanionClick, true);
-    win?.addEventListener("mouseup", clear);
+    win?.addEventListener("mouseup", clearDrag);
 
     // Geometry: track window resize/scroll plus the container and every
     // scrolling ancestor (passive, rAF-coalesced). The container listener is
@@ -420,7 +411,7 @@ export function createTargetingController<TTarget>(
 
     detachActive = () => {
       doc.removeEventListener("pointerdown", clearCompanionClick, true);
-      win?.removeEventListener("mouseup", clear);
+      win?.removeEventListener("mouseup", clearDrag);
       cancelFrame(scrollFrame);
       scrollFrame = 0;
       win?.removeEventListener("resize", schedule);
@@ -428,7 +419,7 @@ export function createTargetingController<TTarget>(
       container.removeEventListener("scroll", schedule, { capture: true });
       for (const target of targets) target.removeEventListener("scroll", schedule);
       detachActive = null;
-      clear();
+      clearDrag();
     };
   };
 
@@ -442,8 +433,7 @@ export function createTargetingController<TTarget>(
     const completeDrag = (event: MouseEvent) => {
       const current = drag;
       if (!current) return;
-      drag = null;
-      setDragRect(null);
+      clearDrag();
       if (!current.modifier && !rangeModifierHeld(rangeModifier(), event)) return;
       emitRangeSelection(event.button === 0 ? event.target : null);
     };
@@ -469,10 +459,7 @@ export function createTargetingController<TTarget>(
         detachActive?.();
         hover = null;
         selectedElements = null;
-        dragRect = null;
-        drag = null;
         rangeReleaseOwnsClick = false;
-        onHoverChange?.(null);
       }
     }
 
@@ -483,7 +470,6 @@ export function createTargetingController<TTarget>(
     // Hover suppression (host composer open) drops any lingering hover state.
     if (next.suppressHover && hover !== null) {
       hover = null;
-      onHoverChange?.(null);
       remeasure = true;
     }
 
@@ -551,8 +537,8 @@ export function createTargetingController<TTarget>(
     }
     const label = resolved.label;
     if (hover && hover.label === label && sameElementList(hover.elements, elements)) return;
-    // Keep the host's result live while the ring uses an owned layout snapshot.
-    setHover({ result: resolved, elements: [...elements], label });
+    // The ring keeps its own copy: the host can change its array.
+    setHover({ elements: [...elements], label });
   };
 
   const mouseLeave = () => {
@@ -580,8 +566,7 @@ export function createTargetingController<TTarget>(
     // The release always ends the drag (and retires the live ring), even
     // when the range is not reported.
     const current = drag;
-    drag = null;
-    setDragRect(null);
+    clearDrag();
     if (!options.active) return;
     // Range selection may be gated behind a modifier ("annotation mode is
     // the selector; hold Cmd to drag"). The modifier counts if it was held
@@ -612,7 +597,6 @@ export function createTargetingController<TTarget>(
 
   return {
     update,
-    hoverTarget: () => hover?.result ?? null,
     mouseDown,
     mouseMove,
     mouseLeave,

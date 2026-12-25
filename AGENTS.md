@@ -9,11 +9,11 @@ Run every command from the repo root. Annotations and `packages/*` are Codecaine
 
 | Area | Owns | Command | Size, wall time |
 |---|---|---|---|
-| `src` | `@codecaine-ai/annotations`: core schema (`/core`), Effect UI panel, composer and targeting mount (`/effect`) | `bun test ./src` | 4 files, 28 tests, about 5 s (the browser check drives Chromium) |
-| `packages/action-log` | `@codecaine-ai/action-log`: action log writer, schema, query CLI | `bun run --cwd packages/action-log test` | 2 files, 11 tests, under 1 s |
-| `packages/dispatcher` | Annotation dispatcher: surfaces, canvas, docs and prompt sources, T3 launch | `bun run --cwd packages/dispatcher test` | 5 files, 33 tests, about 5 s |
+| `src` | `@codecaine-ai/annotations`: core schema (`/core`), Effect UI panel, composer and targeting mount (`/effect`) | `bun test ./src` | 5 files, 31 tests, about 5 s (the browser check drives Chromium) |
+| `packages/action-log` | `@codecaine-ai/action-log`: action log writer, schema, query CLI | `bun run --cwd packages/action-log test` | 3 files, 18 tests, under 1 s |
+| `packages/dispatcher` | Annotation dispatcher: surfaces, canvas, docs and prompt sources, T3 launch | `bun run --cwd packages/dispatcher test` | 11 files, 74 tests, about 5 s |
 
-Use `bun test ./src`, never `bun test src` (the root `test` script). A bare filter is a substring match, so `src` also runs `packages/*/src` and runs 6 files twice.
+Use `bun test ./src`, never `bun test src` (the root `test` script). A bare filter is a substring match, so `src` also runs `packages/*/src` and runs 14 files twice.
 
 Routing rules:
 - A change in `src/` runs `src`. Other core packages import `@codecaine-ai/annotations` (`/core`, `/effect`): `docs-system` (docs-model, docs-viewer, docs-workbench) and `prompt-kit`. A change to an export also runs their suites.

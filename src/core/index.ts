@@ -250,10 +250,8 @@ export function createAnnotationSchema<TTarget extends { kind: string }>(
             issues.push({ path: `${path}.agentRun.summary`, message: "Annotation agentRun summary must be a string." });
           }
           let changedIds: string[] | undefined;
-          let changedIdsValid = true;
           if (rawAgentRun.changedIds !== undefined) {
             if (!Array.isArray(rawAgentRun.changedIds) || !rawAgentRun.changedIds.every((v) => typeof v === "string")) {
-              changedIdsValid = false;
               issues.push({
                 path: `${path}.agentRun.changedIds`,
                 message: "Annotation agentRun changedIds must be an array of strings.",
@@ -265,8 +263,7 @@ export function createAnnotationSchema<TTarget extends { kind: string }>(
           if (
             typeof rawAgentRun.sessionId === "string" &&
             typeof rawAgentRun.patchId === "string" &&
-            typeof rawAgentRun.summary === "string" &&
-            changedIdsValid
+            typeof rawAgentRun.summary === "string"
           ) {
             agentRun = {
               sessionId: rawAgentRun.sessionId,
@@ -279,10 +276,8 @@ export function createAnnotationSchema<TTarget extends { kind: string }>(
       }
 
       let replies: AnnotationReply[] | undefined;
-      let repliesValid = true;
       if (rawAnnotation.replies !== undefined) {
         if (!Array.isArray(rawAnnotation.replies)) {
-          repliesValid = false;
           issues.push({
             path: `${path}.replies`,
             message: "Annotation replies must be an array.",
@@ -292,27 +287,22 @@ export function createAnnotationSchema<TTarget extends { kind: string }>(
           for (const [replyIndex, rawReply] of rawAnnotation.replies.entries()) {
             const replyPath = `${path}.replies[${replyIndex}]`;
             if (!isRecord(rawReply)) {
-              repliesValid = false;
               issues.push({ path: replyPath, message: "Annotation reply must be an object." });
               continue;
             }
             if (!isId(rawReply.id)) {
-              repliesValid = false;
               issues.push({ path: `${replyPath}.id`, message: "Annotation reply requires a valid id." });
             }
             if (typeof rawReply.author !== "string" || rawReply.author.length === 0) {
-              repliesValid = false;
               issues.push({
                 path: `${replyPath}.author`,
                 message: "Annotation reply author must be a non-empty string.",
               });
             }
             if (typeof rawReply.body !== "string") {
-              repliesValid = false;
               issues.push({ path: `${replyPath}.body`, message: "Annotation reply body must be a string." });
             }
             if (typeof rawReply.createdAt !== "string") {
-              repliesValid = false;
               issues.push({
                 path: `${replyPath}.createdAt`,
                 message: "Annotation reply createdAt must be a string.",
@@ -321,7 +311,6 @@ export function createAnnotationSchema<TTarget extends { kind: string }>(
             if (
               isId(rawReply.id) &&
               typeof rawReply.author === "string" &&
-              rawReply.author.length > 0 &&
               typeof rawReply.body === "string" &&
               typeof rawReply.createdAt === "string"
             ) {
@@ -333,13 +322,11 @@ export function createAnnotationSchema<TTarget extends { kind: string }>(
               });
             }
           }
-          if (repliesValid) replies = collected;
+          replies = collected;
         }
       }
 
-      let resolutionValid = true;
       if (rawAnnotation.resolution !== undefined && typeof rawAnnotation.resolution !== "string") {
-        resolutionValid = false;
         issues.push({
           path: `${path}.resolution`,
           message: "Annotation resolution must be a string when present.",
@@ -352,12 +339,8 @@ export function createAnnotationSchema<TTarget extends { kind: string }>(
         typeof rawAnnotation.body === "string" &&
         isIntent(rawAnnotation.intent) &&
         typeof rawAnnotation.author === "string" &&
-        rawAnnotation.author.length > 0 &&
         isStatus(rawAnnotation.status) &&
-        typeof rawAnnotation.createdAt === "string" &&
-        (rawAnnotation.agentRun === undefined || agentRun) &&
-        resolutionValid &&
-        repliesValid
+        typeof rawAnnotation.createdAt === "string"
       ) {
         annotations.push({
           id: rawAnnotation.id,

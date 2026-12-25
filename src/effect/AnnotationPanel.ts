@@ -23,7 +23,7 @@ import { Effect, Layer, Schema } from "effect";
 import { AnnotationHost, AnnotationRow, IntentOption } from "./domain";
 import { Icon } from "./icons";
 import { HostSlot } from "./mounts";
-import { Badge, Button, cn, Textarea } from "./primitives";
+import { Badge, Button, cn, IntentButton, Textarea } from "./primitives";
 
 export const DEFAULT_INTENT_OPTIONS: ReadonlyArray<IntentOption> = [
   { value: "note", label: "Note", hint: "Just a note — no action requested." },
@@ -157,7 +157,7 @@ export class ResolveAnnotation extends Command.Service<ResolveAnnotation>()("ann
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const host = yield* AnnotationHost;
-      // The panel shows no resolve error: a failed write is logged, as the React panel's rejection was.
+      // The panel shows no resolve error: a failed write is logged.
       return ({ annotationId }) =>
         host.resolveAnnotation(annotationId).pipe(Effect.catch((error) => Effect.logError("Resolve failed", error.cause)));
     }),
@@ -265,10 +265,6 @@ const closedReply = (model: AnnotationPanelModel) =>
 
 const ReplyField = Html.ref("ReplyField", "textarea");
 
-const INTENT_CLASS = "flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors";
-const INTENT_ON = "border-primary bg-primary/10 text-primary";
-const INTENT_OFF = "border-border text-muted-foreground hover:bg-muted/50";
-
 /* ------------------------------------------------------------------ */
 /* The component                                                       */
 /* ------------------------------------------------------------------ */
@@ -299,14 +295,9 @@ const panelView = AnnotationPanelDef.view((h, model) => {
         intentOptions.length > 1 &&
           h.div.class("flex gap-1").children(
             intentOptions.map((option) =>
-              h.button
-                .key(option.value)
-                .attr("type", "button")
+              IntentButton(h, option, model.intent === option.value)
                 .attr("data-plannotator-intent", option.value)
-                .attr("aria-pressed", model.intent === option.value ? "true" : "false")
-                .attr("title", option.hint)
                 .on("click", Message.ClickedIntent({ value: option.value }))
-                .class(cn(INTENT_CLASS, model.intent === option.value ? INTENT_ON : INTENT_OFF))
                 .children(option.value === "agent-request" && Icon(h, "Sparkles", "h-3 w-3"), option.label),
             ),
           ),

@@ -23,8 +23,9 @@ process knows one.
 
 - **Run id.** Each server process mints one with `newRunId()` at start and
   keeps it for its life. canvas-mcp is the server process. docs-mcp and
-  prompt-kit-mcp mint it in the stdio bridge (`cli.ts mcp`), which forwards it
-  with each `/rpc` call to the shared daemon that writes the record.
+  prompt-kit-mcp mint it in the stdio bridge (`cli.ts mcp`). The bridge also
+  reads the thread id and the agent from its environment. It forwards all
+  three with each `/rpc` call to the shared daemon that writes the record.
 - **Thread id from the environment.** Claude Code under T3 Code exports
   `T3CODE_THREAD_ID` to every MCP server it starts, and `AI_AGENT` names the
   harness. `identityFromEnv()` reads both. Codex scrubs the environment of
@@ -163,19 +164,6 @@ bun packages/action-log/src/cli.ts query --path /tmp/copy.sqlite
 One line per record, oldest first, tab-separated: time, thread, run, agent,
 tool, target, result, snapshot. `-` marks an empty field. `--json` prints one
 JSON object per line for ingest. A missing file exits 1 and creates nothing.
-
-## Wiring (pull requests 15 to 17)
-
-- **canvas-mcp.** Mint the run id at `mcp` start, read `identityFromEnv()`,
-  open the log once, and record after each tool call. `canvas_open` takes an
-  optional `thread_id` and calls `bindThread`.
-- **docs-mcp and prompt-kit-mcp.** The bridge mints the run id and reads the
-  environment, then sends both with each `/rpc` call. The daemon opens the log
-  once and records with the ids the bridge sent. `docs_begin` and
-  `prompts_begin` take an optional `thread_id` and bind it.
-- **Dispatcher.** Its threads start on Claude Code, whose environment already
-  carries the thread id. The first message adds the begin-tool instruction
-  once the tools accept `thread_id`.
 
 ## Tests
 
