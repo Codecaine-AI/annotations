@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 
-import { Dispatcher, MARKER, sendingMarker } from "./dispatcher";
+import { Dispatcher, MARKER } from "./dispatcher";
 import { messageTail, RequestError, requestLead, type Annotation, type Source, type SourceEvent } from "./source";
 import { T3 } from "./t3";
 
 const PAGE = "guides/setup";
 
-/** A docs page and a T3 server in memory. Each `run` is one dispatcher process over the same stores. */
+/** A docs page and a T3 server in memory. `run` starts a dispatcher over them. */
 class World implements Source {
   readonly surface = "docs";
   readonly t3Project = "/project";
@@ -18,16 +18,13 @@ class World implements Source {
   reads = 0;
   /** Page reads answer only after this settles. */
   held: Promise<void> | undefined;
-  bindFails = false;
   threads: { threadId: string; title: string; status: string; turns: string[] }[] = [];
   /** `start` or `send`, then the thread id, one per T3 turn. */
   turns: string[] = [];
   private emitEvent: (event: SourceEvent | null) => void = () => {};
 
-  request(id: string, createdAt = id): Annotation {
-    const annotation: Annotation = { id, body: `Body of ${id}`, intent: "agent-request", status: "open", createdAt, replies: [] };
-    this.annotationList.push(annotation);
-    return annotation;
+  request(id: string): void {
+    this.annotationList.push({ id, body: `Body of ${id}`, intent: "agent-request", status: "open", replies: [] });
   }
 
   sent(id: string): number {
@@ -65,7 +62,6 @@ class World implements Source {
     return structuredClone(this.annotationList);
   }
   async setThread(_target: string, id: string, thread: { id: string; title?: string }): Promise<void> {
-    if (this.bindFails) throw new Error("bind refused");
     this.find(id).thread = thread;
   }
   async reply(_target: string, id: string, body: string): Promise<void> {
@@ -206,90 +202,4 @@ test("a retry read that answers after the stream dropped hands out nothing, and 
 
   await advance(1_000);
   expect(world.turns).toEqual(["start t1"]);
-});
-
-/** Leaves requests that T3 took and the page never bound, as when the dispatcher stops in between. */
-async function stopBeforeBind(...ids: string[]): Promise<void> {
-  world.bindFails = true;
-  for (const id of ids) world.request(id);
-  stop = world.run();
-  await nextTurn();
-  await stop();
-  world.bindFails = false;
-}
-
-test("after a rename, a restart finds the turns of two unbound requests in the thread started under the old title", async () => {
-  await stopBeforeBind("a1", "a2");
-  expect(world.turns).toEqual(["start t1", "send t1"]);
-
-  // This process recovers the turns and stops before the bind, and the page is renamed again.
-  world.pageTitle = "New";
-  world.bindFails = true;
-  stop = world.run();
-  await nextTurn();
-  await stop();
-  world.pageTitle = "Newer";
-  world.bindFails = false;
-  stop = world.run();
-  await nextTurn();
-
-  expect(world.turns).toEqual(["start t1", "send t1"]);
-  for (const id of ["a1", "a2"]) {
-    expect(world.annotationList.find((item) => item.id === id)?.thread).toEqual({ id: "t1", title: "Newer · docs" });
-    expect(world.sent(id)).toBe(1);
-  }
-});
-
-test("a restart finds the turn when the page title itself holds a request line", async () => {
-  world.pageTitle = "Old\nRequest:\nplan";
-  await stopBeforeBind("a1");
-  stop = world.run();
-  await nextTurn();
-  expect(world.turns).toEqual(["start t1"]);
-  expect(world.annotationList[0]?.thread?.id).toBe("t1");
-});
-
-test.each(["the turn never reached T3", "the thread on the marker is gone"])("a replacement thread started after a restart is found again after another stop and rename when %s", async (before) => {
-  await stopBeforeBind("a1");
-  if (before === "the thread on the marker is gone") {
-    // The marker names an existing thread, which is deleted before the restart.
-    world.annotationList[0]!.replies = [{ id: "m1", author: "system", body: sendingMarker("Old · docs", "deleted", "request") }];
-  }
-  world.threads = [];
-  world.turns = [];
-
-  world.pageTitle = "New";
-  world.bindFails = true;
-  stop = world.run();
-  await nextTurn();
-  await stop();
-  expect(world.turns).toEqual(["start t1"]);
-
-  world.pageTitle = "Newer";
-  world.bindFails = false;
-  stop = world.run();
-  await nextTurn();
-  expect(world.turns).toEqual(["start t1"]);
-  expect(world.annotationList[0]?.thread?.id).toBe("t1");
-  expect(world.sent("a1")).toBe(1);
-});
-
-const OWN_HEADER = ["Annotation: a1", `Target: ${PAGE}`, "Delivery: request"];
-
-test.each([
-  { other: "another request", header: ["Annotation: a2", `Target: ${PAGE}`, "Delivery: request"], tail: ["Request:", ...OWN_HEADER] },
-  { other: "another page", header: ["Annotation: a1", "Target: guides/other", "Delivery: request"], tail: ["Request:", ...OWN_HEADER] },
-  { other: "another reply", header: ["Annotation: a1", `Target: ${PAGE}`, "Delivery: r9"], tail: ["Request:", ...OWN_HEADER] },
-  { other: "a request that quotes this one in full", header: ["", "Annotation: a2", `Target: ${PAGE}`, "Delivery: request"], tail: ["Request:", "Same as", ...OWN_HEADER, "Request:", "Body of a1"] },
-  { other: "a person who quotes its lines", header: ["What happened to this one?", ...OWN_HEADER], tail: [] },
-  { other: "a person who quotes its lines and asks something else", header: ["Look:", ...OWN_HEADER], tail: ["Request:", "Is this one done?"] },
-])("after a rename, a thread under the old title that holds the turn of $other is not taken for the request", async ({ header, tail }) => {
-  await stopBeforeBind("a1");
-  world.threads = [{ threadId: "other", title: "Old · docs", status: "running", turns: [[...header, ...tail].join("\n")] }];
-  world.turns = [];
-  world.pageTitle = "New";
-  stop = world.run();
-  await nextTurn();
-  expect(world.turns).toEqual(["start t2"]);
-  expect(world.annotationList[0]?.thread?.id).toBe("t2");
 });

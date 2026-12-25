@@ -110,10 +110,7 @@ with `launchctl kickstart -k gui/$(id -u)/ai.codecaine.dispatcher`.
   `Sending` marker goes down before the T3 call so a restart can tell that a
   delivery was handed to T3 and finish only the studio writes. A `Sending`
   marker with no `Sent` after it is completed on restart. The dispatcher looks
-  for the turn in the thread the marker names, in the target's own thread, and
-  in the threads with the title a new-thread marker gives, because the target
-  can be renamed in between. When the turn has to go to another thread than the
-  marker names, a new `Sending` marker names that one first.
+  for the turn in the thread the marker names and in the target's own thread.
   When it is there, no second turn goes out and the `Sent` marker carries a
   note. When it is not, the turn goes out now. Every surface gets the
   same two markers through its own reply write: the reply route on docs and
