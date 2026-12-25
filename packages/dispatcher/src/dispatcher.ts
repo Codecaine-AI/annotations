@@ -434,7 +434,7 @@ export class Dispatcher {
         return;
       case "pending": {
         const title = await source.title(target);
-        const existing = await this.liveThread(source, target, annotations, title);
+        const existing = await this.threadForNewDelivery(source, target, annotations, title);
         const key = await this.announce(item, title, existing, state.delivery);
         this.attempts.set(keyOf(item), { delivered: state.delivery.delivered, accepted: null });
         return this.deliver({ item, annotation, title, delivery: state.delivery, handoff: { kind: "unsent", threadId: existing, key } });
@@ -518,6 +518,23 @@ export class Dispatcher {
     if (recovered) log(`completed ${target} ${annotationId} -> thread ${threadId} after a restart`);
     this.attempts.delete(key);
     this.keys.delete(key);
+  }
+
+  /**
+   * The thread for a delivery with no `Sending` marker yet: the newest bound
+   * thread that T3 still has, else what `liveThread` finds. While a delivery on
+   * the target is in flight, `liveThread` alone decides: its thread can exist
+   * with nothing bound to it, and a bind to an older thread would hide it.
+   */
+  private async threadForNewDelivery(source: Source, target: string, annotations: Annotation[], title: string): Promise<string | null> {
+    if (!annotations.some((item) => deliveryState(item).kind === "in-flight")) {
+      const newestFirst = annotations.toSorted((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+      for (const threadId of new Set(newestFirst.flatMap((item) => item.thread?.id ?? []))) {
+        // Only a thread that T3 reports missing is passed over. Any other failure throws, and the dispatch is retried.
+        if ((await this.deps.t3.show(threadId)) === "alive") return threadId;
+      }
+    }
+    return this.liveThread(source, target, annotations, title);
   }
 
   /**

@@ -17,6 +17,7 @@ class World implements Source {
     id: "a1", body: "Request", intent: "agent-request", status: "open", createdAt: "2026-12-01", thread: { id: "t1", title: TITLE },
     replies: [{ id: "m1", author: "system", body: `${MARKER} "${TITLE}" (t3-thread://v1/t1). Delivery: request.` }],
   };
+  readonly others: Annotation[] = [];
   readonly threads = new Map<string, string[]>([["t1", ["First turn"]]]);
   /** `start` or `send`, then the thread id, one per turn that T3 took. */
   readonly turns: string[] = [];
@@ -37,7 +38,7 @@ class World implements Source {
   }
   async targets() { return [PAGE]; }
   async title() { return this.pageTitle; }
-  async annotations() { return structuredClone([this.annotation]); }
+  async annotations() { return structuredClone([this.annotation, ...this.others]); }
   async setThread(_target: string, _id: string, thread: { id: string }) {
     if (this.dies === "before the bind") return new Promise<void>(() => {});
     this.annotation.thread = thread;
@@ -135,6 +136,16 @@ test.each([
   world.threads.get("t1")!.push(paste());
   await world.restart();
   expect(world.turns).toEqual(["send t1"]);
+});
+
+test("a header quoted in an older thread is not the reply, when the newest thread is gone and the announcement names the older one", async () => {
+  world.others.push({ id: "a2", body: "Newer", intent: "agent-request", status: "resolved", createdAt: "2026-12-02", thread: { id: "deleted", title: TITLE } });
+  world.threads.get("t1")!.push(HEADER);
+  await announce();
+  expect(world.markers(SENDING_MARKER).at(-1)).toContain("(t3-thread://v1/t1)");
+  await world.restart();
+  expect(world.turns).toHaveLength(1);
+  expect(world.threads.get(world.annotation.thread!.id)!.at(-1)).toEndWith("Request:\nAdd a diagram");
 });
 
 test.each([
