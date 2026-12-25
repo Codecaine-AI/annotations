@@ -106,9 +106,9 @@ export function checkOf(key: string): string {
   return createHash("sha256").update(key).digest("hex").slice(0, 32);
 }
 
-/** The key that a turn carries, or null. */
+/** The key that a turn carries right under its header, or null. A title or a request text can hold a key line too. */
 export function keyIn(turn: string): string | null {
-  return /^Key: ([0-9a-f]{32})$/m.exec(turn)?.[1] ?? null;
+  return /^Delivery: .*\nKey: ([0-9a-f]{32})$/m.exec(turn)?.[1] ?? null;
 }
 
 /** The lines every thread message ends with. */

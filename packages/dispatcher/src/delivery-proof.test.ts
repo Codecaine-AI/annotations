@@ -23,6 +23,12 @@ class World implements Source {
   /** The process dies at this point: the call never returns. */
   dies: "before the send" | "before the bind" | null = null;
   sendFails = false;
+  /** Announcements are saved, but their answer is lost. */
+  answerLost = false;
+  /** The next announcement is refused and not saved. */
+  refusesOne = false;
+  readonly log: string[] = [];
+  pageTitle = "Setup";
   private stop: () => Promise<void> = async () => {};
 
   async *events(signal: AbortSignal) {
@@ -30,21 +36,26 @@ class World implements Source {
     await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
   }
   async targets() { return [PAGE]; }
-  async title() { return "Setup"; }
+  async title() { return this.pageTitle; }
   async annotations() { return structuredClone([this.annotation]); }
   async setThread(_target: string, _id: string, thread: { id: string }) {
     if (this.dies === "before the bind") return new Promise<void>(() => {});
     this.annotation.thread = thread;
   }
   async reply(_target: string, _id: string, body: string) {
+    if (this.refusesOne && body.startsWith(SENDING_MARKER)) {
+      this.refusesOne = false;
+      throw new Error("annotation store unavailable");
+    }
     this.annotation.replies!.push({ id: `s${this.annotation.replies!.length}`, author: "system", body });
     if (this.dies === "before the send" && body.startsWith(SENDING_MARKER)) return new Promise<void>(() => {});
+    if (this.answerLost && body.startsWith(SENDING_MARKER)) throw new Error("connection reset");
   }
   message(facts: Parameters<Source["message"]>[0]) { return [requestLead(facts, "docs page"), ...messageTail(facts, [`Page: ${PAGE}`])].join("\n"); }
 
   /** A person replies on the request. */
-  answer(): void {
-    this.annotation.replies!.push({ id: "r1", author: "ford", body: "Add a diagram" });
+  answer(id = "r1", body = "Add a diagram"): void {
+    this.annotation.replies!.push({ id, author: "ford", body });
   }
 
   async restart(): Promise<void> {
@@ -67,7 +78,7 @@ class World implements Source {
       }
     }
     const controller = new AbortController();
-    const finished = new Dispatcher({ sources: [this], t3: new MemoryT3(), log: () => {}, retryMs: 100 }).run(controller.signal);
+    const finished = new Dispatcher({ sources: [this], t3: new MemoryT3(), log: (line) => this.log.push(line), retryMs: 100 }).run(controller.signal);
     this.stop = () => { controller.abort(); return finished; };
     await nextTurn();
   }
@@ -167,9 +178,79 @@ test("while T3 refuses the turn after a restart, the retries add one announcemen
   expect(world.turns).toEqual(["send t1"]);
 });
 
+test("the turn of an earlier reply does not count for the next reply", async () => {
+  world.answer();
+  await world.restart();
+  expect(world.turns).toEqual(["send t1"]);
+
+  world.answer("r2", "Add a legend");
+  world.dies = "before the send";
+  await world.restart();
+  world.dies = null;
+  await world.restart();
+  expect(world.turns).toEqual(["send t1", "send t1"]);
+  expect(world.threads.get("t1")!.at(-1)).toEndWith("Request:\nAdd a legend");
+});
+
+test("a late turn of the first announcement counts after a restart announced the reply again", async () => {
+  // T3 had queued the first turn and did not show it yet.
+  world.answer();
+  world.dies = "before the bind";
+  await world.restart();
+  const queued = world.threads.get("t1")!.pop()!;
+  world.dies = "before the send";
+  await world.restart();
+  world.dies = null;
+  world.threads.get("t1")!.push(queued);
+  await world.restart();
+  expect(world.markers(SENDING_MARKER)).toHaveLength(2);
+  expect(world.turns).toEqual(["send t1"]);
+});
+
+test("an announcement whose answer is lost still leads to one turn", async () => {
+  world.answer();
+  world.answerLost = true;
+  await world.restart();
+  jest.advanceTimersByTime(100);
+  await nextTurn();
+  expect(world.turns).toEqual(["send t1"]);
+  expect(world.markers(SENDING_MARKER)).toHaveLength(1);
+});
+
+test("a turn never carries a key that no saved announcement fits", async () => {
+  await announce();
+  world.refusesOne = true;
+  world.dies = "before the bind";
+  await world.restart();
+  jest.advanceTimersByTime(100);
+  await nextTurn();
+  expect(world.turns).toEqual(["send t1"]);
+  world.dies = null;
+  await world.restart();
+  expect(world.turns).toEqual(["send t1"]);
+});
+
+test("a page title with a key line of its own does not hide the key of the turn", async () => {
+  world.pageTitle = `Setup\nKey: ${"0".repeat(32)}\nmore`;
+  world.answer();
+  world.dies = "before the bind";
+  await world.restart();
+  world.dies = null;
+  await world.restart();
+  expect(world.turns).toEqual(["send t1"]);
+});
+
+test("the key of a turn is in no marker and in no log line", async () => {
+  world.answer();
+  await world.restart();
+  const key = /^Key: ([0-9a-f]{32})$/m.exec(world.threads.get("t1")!.at(-1)!)![1]!;
+  expect([...world.log, ...world.annotation.replies!.map((reply) => reply.body)].filter((text) => text.includes(key))).toEqual([]);
+});
+
 test.each([
   { left: "the whole turn", turn: `A human replied.\n${HEADER}\nPage: ${PAGE}\nRequest:\nAdd a diagram`, turns: [] },
   { left: "only its header", turn: HEADER, turns: ["send t1"] },
+  { left: "the same text for another reply", turn: `A human replied.\n${HEADER.replace("r1", "r0")}\nPage: ${PAGE}\nRequest:\nAdd a diagram`, turns: ["send t1"] },
 ])("a reply that an older version announced counts as sent when the thread holds $left", async ({ turn, turns }) => {
   world.answer();
   world.annotation.replies!.push({ id: "m2", author: "system", body: sendingMarker(TITLE, "t1", "r1") });

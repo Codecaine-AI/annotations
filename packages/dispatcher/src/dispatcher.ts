@@ -449,8 +449,9 @@ export class Dispatcher {
   /** Writes the `Sending` marker and returns the key that the turn must carry. */
   private async announce(item: Target, title: string, threadId: string | null, delivery: Delivery): Promise<string> {
     const key = newKey();
-    await item.source.reply(item.target, item.annotationId, sendingMarker(threadTitle(item.source.surface, title), threadId, delivery.delivered, checkOf(key)));
+    // Before the write: its answer can be lost after the marker is saved, and the retry then needs this key.
     this.keys.set(keyOf(item), key);
+    await item.source.reply(item.target, item.annotationId, sendingMarker(threadTitle(item.source.surface, title), threadId, delivery.delivered, checkOf(key)));
     return key;
   }
 
