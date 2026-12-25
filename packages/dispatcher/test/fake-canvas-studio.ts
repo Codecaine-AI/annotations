@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 
 import type { AnnotationChange, AnnotationReply, AnnotationThread } from "../src/source";
 import { SseFixture } from "./sse-fixture";
+import { Waiters } from "./waiters";
 
 export type CanvasAnnotation = {
   id: string;
@@ -25,15 +26,13 @@ export type CanvasAnnotation = {
   thread?: AnnotationThread;
 };
 type Board = { schemaVersion: 1; id: string; title?: string; annotations: CanvasAnnotation[]; viewport: { x: number; y: number; zoom: number } };
-type Waiter = { predicate: () => boolean; resolve: () => void };
 
-export class FakeCanvasStudio {
+export class FakeCanvasStudio extends Waiters {
   readonly boards = new Map<string, Board>();
   readonly url: string;
   readonly dir = "/canvases";
   private readonly server: ReturnType<typeof Bun.serve>;
   private readonly events = new SseFixture();
-  private waiters: Waiter[] = [];
   private counter = 0;
   /** Board ids whose next thread write meets a Studio save that landed first. */
   private readonly conflicts = new Set<string>();
@@ -47,6 +46,7 @@ export class FakeCanvasStudio {
   private readonly refusedRepliesAt = new Map<string, number[]>();
 
   constructor(boards: Record<string, string>) {
+    super();
     for (const [id, title] of Object.entries(boards)) {
       this.boards.set(id, { schemaVersion: 1, id, title, annotations: [], viewport: { x: 0, y: 0, zoom: 1 } });
     }
@@ -65,11 +65,6 @@ export class FakeCanvasStudio {
       if (found) return found;
     }
     throw new Error(`no annotation ${id}`);
-  }
-
-  whenever(predicate: () => boolean): Promise<void> {
-    if (predicate()) return Promise.resolve();
-    return new Promise((resolve) => this.waiters.push({ predicate, resolve }));
   }
 
   subscribed(): Promise<void> {
@@ -204,12 +199,6 @@ export class FakeCanvasStudio {
       }
     }
     this.wake();
-  }
-
-  private wake(): void {
-    const ready = this.waiters.filter((waiter) => waiter.predicate());
-    this.waiters = this.waiters.filter((waiter) => !ready.includes(waiter));
-    for (const waiter of ready) waiter.resolve();
   }
 
   /** The first `system` reply that `next` adds to the board as stored. */

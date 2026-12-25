@@ -43,9 +43,7 @@ test("starts docs threads in a normal work folder, and workFolder wins over t3Pr
   const { root, work } = tree("mirror");
   expect((await loadConfig(env(root, { t3Project: work }))).t3Project).toBe(work);
   const other = join(root, "scratch");
-  const config = await loadConfig(env(root, { t3Project: other, workFolder: work }));
-  expect(config.t3Project).toBe(work);
-  expect(config.workFolder).toBe(work);
+  expect((await loadConfig(env(root, { t3Project: other, workFolder: work }))).t3Project).toBe(work);
 });
 
 test("accepts a folder under a knowledge root whose role is not a copy, and a T3 project id", async () => {

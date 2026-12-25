@@ -83,6 +83,12 @@ export function turnHeader(facts: Pick<RequestFacts, "annotationId" | "target" |
   return [`Annotation: ${facts.annotationId}`, targetLine(facts.target), `Delivery: ${facts.delivered}`];
 }
 
+/** What happened, in one line. `noun` names the kind of target. */
+export function requestLead(facts: RequestFacts, noun: string): string {
+  const verb = facts.kind === "created" ? "filed a request" : "replied";
+  return `A human ${verb} on the ${noun} "${facts.title}" (${facts.target}).`;
+}
+
 /** The lines every thread message ends with. */
 export function messageTail(facts: RequestFacts, where: string[]): string[] {
   return [
@@ -115,7 +121,7 @@ export async function requestJson<T>(
   url: string,
   route: string,
   init: { method?: string; headers?: Record<string, string>; body?: unknown; signal?: AbortSignal } = {},
-): Promise<{ data: T; response: Response }> {
+): Promise<T> {
   const method = init.method ?? "GET";
   const headers = { ...init.headers, ...(init.body === undefined ? {} : { "content-type": "application/json" }) };
   const response = await fetch(url, { method, headers, signal: init.signal, body: init.body === undefined ? undefined : JSON.stringify(init.body) });
@@ -123,7 +129,7 @@ export async function requestJson<T>(
     const text = await response.text().catch(() => "");
     throw new RequestError(response.status, method, route, text.slice(0, 300));
   }
-  return { data: (await response.json()) as T, response };
+  return (await response.json()) as T;
 }
 
 /**

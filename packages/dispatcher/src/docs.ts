@@ -7,6 +7,7 @@ import {
   DISPATCHER_ACTOR,
   messageTail,
   requestJson,
+  requestLead,
   sseJson,
   SYSTEM_AUTHOR,
   type Annotation,
@@ -53,8 +54,7 @@ export class DocsSource implements Source {
 
   private async request<T>(method: string, route: string, body?: unknown): Promise<T> {
     const endpoint = this.endpoint ?? (this.endpoint = await this.resolve());
-    const { data } = await requestJson<T>(`${endpoint.url}${route}`, route, { method, headers: auth(endpoint), body });
-    return data;
+    return requestJson<T>(`${endpoint.url}${route}`, route, { method, headers: auth(endpoint), body });
   }
 
   /** Every doc bundle path in the project, depth first. */
@@ -125,14 +125,10 @@ export class DocsSource implements Source {
   }
 
   message(facts: RequestFacts): string {
-    const lead =
-      facts.kind === "created"
-        ? `A human filed a request on the docs page "${facts.title}" (${facts.target}).`
-        : `A human replied on the docs page "${facts.title}" (${facts.target}).`;
     return [
       'Call docs_capabilities first for the project id and the guidance topics. Topic "workflow" holds the steps for a request.',
       "",
-      lead,
+      requestLead(facts, "docs page"),
       `Read the page with the docs MCP tools, do the work, then answer with docs_annotation_write. Each call sends exactly one mode, plus project, path, task_id and the current expected_annotations_hash from docs_annotations.`,
       `To reply, send reply: { annotation_id: "${facts.annotationId}", body: "<your answer>", author: "agent" }.`,
       `When the request is done, resolve it in a second call with resolve: { annotation_id: "${facts.annotationId}" }.`,

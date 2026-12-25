@@ -4,14 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scheduler } from "node:timers/promises";
 
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-
+import "../test/no-happy-dom";
 import { Dispatcher, MARKER } from "./dispatcher";
 import { PromptSource } from "./prompt";
 import type { Annotation } from "./source";
 import { T3 } from "./t3";
-
-if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister();
 
 test("a new prompt request survives a temporary catalog failure", async () => {
   const root = await mkdtemp(join(tmpdir(), "prompt-events-"));

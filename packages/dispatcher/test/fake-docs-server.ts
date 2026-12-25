@@ -9,16 +9,16 @@
 import type { DocsChangeEvent } from "../src/docs";
 import type { Annotation as SourceAnnotation } from "../src/source";
 import { SseFixture } from "./sse-fixture";
+import { Waiters } from "./waiters";
 
 type Annotation = SourceAnnotation & { author: string };
 type AnnotationIntent = "note" | "agent-request";
 
 type Page = { title: string; annotations: Annotation[] };
-type Waiter = { predicate: () => boolean; resolve: () => void };
 
 const PREFIX = "/projects/test";
 
-export class FakeDocs {
+export class FakeDocs extends Waiters {
   readonly pages = new Map<string, Page>();
   readonly url: string;
   /** Called before a reply is appended, with the annotation and the reply body. A test uses it to act inside a dispatch's window. */
@@ -31,10 +31,10 @@ export class FakeDocs {
   private readonly annotationReadCounts = new Map<string, number>();
   private readonly server: ReturnType<typeof Bun.serve>;
   private readonly events = new SseFixture();
-  private waiters: Waiter[] = [];
   private counter = 0;
 
   constructor(pages: Record<string, string>) {
+    super();
     for (const [path, title] of Object.entries(pages)) this.pages.set(path, { title, annotations: [] });
     this.server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => this.handle(request) });
     this.url = `http://127.0.0.1:${this.server.port}${PREFIX}`;
@@ -55,12 +55,6 @@ export class FakeDocs {
       if (found) return found;
     }
     throw new Error(`no annotation ${id}`);
-  }
-
-  /** Resolves when `predicate` holds, checked now, after every store change, and after every handled request. */
-  whenever(predicate: () => boolean): Promise<void> {
-    if (predicate()) return Promise.resolve();
-    return new Promise((resolve) => this.waiters.push({ predicate, resolve }));
   }
 
   /** Resolves once a client has opened the event stream. */
@@ -168,12 +162,6 @@ export class FakeDocs {
   private changed(event: DocsChangeEvent): void {
     this.events.emit(event);
     this.wake();
-  }
-
-  private wake(): void {
-    const ready = this.waiters.filter((waiter) => waiter.predicate());
-    this.waiters = this.waiters.filter((waiter) => !ready.includes(waiter));
-    for (const waiter of ready) waiter.resolve();
   }
 
   private listing(path: string): unknown {

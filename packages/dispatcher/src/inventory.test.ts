@@ -1,14 +1,13 @@
 import { expect, jest, test } from "bun:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+
+import "../test/no-happy-dom";
 import { FakeDocs } from "../test/fake-docs-server";
 import { useFakeT3 } from "../test/fake-t3";
 import { Dispatcher, MARKER } from "./dispatcher";
 import { DocsSource } from "./docs";
 import type { Annotation, Source, SourceEvent } from "./source";
 import { T3 } from "./t3";
-
-if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister();
 
 test.each(["recover", "abort"] as const)("startup inventory on a quiet stream can %s after a failure", async (outcome) => {
   const docs = new FakeDocs({ guide: "Guide" });

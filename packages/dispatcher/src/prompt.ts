@@ -11,6 +11,7 @@ import {
   DISPATCHER_ACTOR,
   messageTail,
   requestJson,
+  requestLead,
   sseJson,
   SYSTEM_AUTHOR,
   type Annotation,
@@ -52,13 +53,12 @@ export class PromptSource implements Source {
 
   private async request<T>(method: string, route: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const service = this.service ?? (await this.connect());
-    const { data } = await requestJson<T>(`${service.url}${route}`, route, {
+    return requestJson<T>(`${service.url}${route}`, route, {
       method,
       signal,
       headers: { authorization: `Bearer ${service.token}` },
       body,
     });
-    return data;
   }
 
   /** Re-reads the catalog through the service's `prompts_discover` tool. */
@@ -179,14 +179,10 @@ export class PromptSource implements Source {
 
   message(facts: RequestFacts): string {
     const entry = this.catalog.get(facts.target);
-    const lead =
-      facts.kind === "created"
-        ? `A human filed a request on the prompt "${facts.title}" (${facts.target}).`
-        : `A human replied on the prompt "${facts.title}" (${facts.target}).`;
     return [
       'Call prompts_capabilities first for the project id and the guidance topics. Read topic "standards" with prompts_guidance and your task_id before your first edit, and topic "work-requests" holds the steps for a request.',
       "",
-      lead,
+      requestLead(facts, "prompt"),
       `Find the prompt with prompts_discover, passing project to list one project's prompts. Call prompts_begin, and read the request with prompts_requests. Do the work, then answer through the prompt-kit MCP request tool: reply with prompts_request_reply using request_id "${facts.annotationId}", and close the request with prompts_request_reply and close: true when it is done.`,
       ...messageTail(facts, [`Prompt: ${entry?.path ?? facts.target}`, ...(entry ? [`Project root: ${entry.root}`] : [])]),
     ].join("\n");

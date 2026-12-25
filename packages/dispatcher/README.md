@@ -97,7 +97,8 @@ with `launchctl kickstart -k gui/$(id -u)/ai.codecaine.dispatcher`.
 - **Which thread.** The newest `thread` field among the page's, board's or
   prompt's annotations, when `t3 thread show` confirms it still exists. Else a
   thread in the surface's T3 project with the same thread title, surface
-  suffix included, from `t3 thread list`. Else `t3 thread start`. The suffix
+  suffix included, from `t3 thread list`, that also holds a turn naming the
+  target, because two pages can share a title. Else `t3 thread start`. The suffix
   keeps a page and a board with the same title in one T3 project on separate
   threads. `threadTitle` in `src/dispatcher.ts` builds the title for the
   markers, the start call, the `thread` field and the list match.
@@ -108,9 +109,10 @@ with `launchctl kickstart -k gui/$(id -u)/ai.codecaine.dispatcher`.
   `Sent to T3 thread "<title>" (t3-thread://v1/<id>). Delivery: ...`. The
   `Sending` marker goes down before the T3 call so a restart can tell that a
   delivery was handed to T3 and finish only the studio writes. A `Sending`
-  marker with no `Sent` after it is completed on restart without a second
-  turn, with a note on the `Sent` marker, except for a new thread that T3 does
-  not list: that start never happened and runs now. Every surface gets the
+  marker with no `Sent` after it is completed on restart. The dispatcher looks
+  for the turn in the thread the marker names and in the target's own thread.
+  When it is there, no second turn goes out and the `Sent` marker carries a
+  note. When it is not, the turn goes out now. Every surface gets the
   same two markers through its own reply write: the reply route on docs and
   Prompt Kit, and a board save on canvas. Canvas has no reply route, so the
   dispatcher reads the board and saves it with the reply added and

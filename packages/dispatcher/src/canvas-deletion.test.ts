@@ -1,10 +1,8 @@
 import { expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
+import "../test/no-happy-dom";
 import { FakeCanvasStudio } from "../test/fake-canvas-studio";
 import { CanvasSource } from "./canvas";
-
-if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister();
 
 test("a canvas reply rejects when its annotation is missing from the board", async () => {
   const studio = new FakeCanvasStudio({ flow: "Flow" });

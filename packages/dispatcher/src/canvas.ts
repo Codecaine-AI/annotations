@@ -8,6 +8,7 @@ import {
   messageTail,
   RequestError,
   requestJson,
+  requestLead,
   sseJson,
   SYSTEM_AUTHOR,
   type Annotation,
@@ -42,7 +43,7 @@ export class CanvasSource implements Source {
 
   private async read(id: string): Promise<BoardRead> {
     const route = `/api/canvases/${encodeURIComponent(id)}`;
-    return (await requestJson<BoardRead>(this.url(route), route)).data;
+    return requestJson<BoardRead>(this.url(route), route);
   }
 
   /** Reads the board, applies `write` at that revision, and reads again when another save landed first (412). */
@@ -57,8 +58,8 @@ export class CanvasSource implements Source {
   }
 
   async targets(): Promise<string[]> {
-    const { data } = await requestJson<{ canvases: { id: string }[] }>(this.url("/api/canvases"), "/api/canvases");
-    return data.canvases.map((board) => board.id);
+    const { canvases } = await requestJson<{ canvases: { id: string }[] }>(this.url("/api/canvases"), "/api/canvases");
+    return canvases.map((board) => board.id);
   }
 
   async annotations(id: string): Promise<Annotation[]> {
@@ -113,14 +114,10 @@ export class CanvasSource implements Source {
 
   message(facts: RequestFacts): string {
     const file = this.files.get(facts.target);
-    const lead =
-      facts.kind === "created"
-        ? `A human filed a request on the board "${facts.title}" (${facts.target}).`
-        : `A human replied on the board "${facts.title}" (${facts.target}).`;
     return [
       'Call canvas_capabilities first for the tools and the guidance topics. Read topic "workflow" with canvas_guidance before your first edit.',
       "",
-      lead,
+      requestLead(facts, "board"),
       `Open the board with canvas_open (canvas id "${facts.target}"${file ? ` or file ${file}` : ""}), do the work, then answer through the canvas MCP request tools: reply with annotate using thread "${facts.annotationId}", and close the request with resolve_request when it is done.`,
       ...messageTail(facts, [`Board: ${facts.target}`, ...(file ? [`File: ${file}`] : [])]),
     ].join("\n");
