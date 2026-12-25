@@ -102,6 +102,16 @@ export function messageTail(facts: RequestFacts, where: string[]): string[] {
   ];
 }
 
+/**
+ * Whether `turn` is the dispatcher's turn for exactly this request: its first
+ * header block names the delivery and it ends with the request's text. Text
+ * that quotes another turn's header does not pass. T3 can trim the ends.
+ */
+export function isTurnFor(turn: string, facts: RequestFacts): boolean {
+  const first = /^Annotation: .*\nTarget: .*\nDelivery: .*$/m.exec(turn)?.[0];
+  return first === turnHeader(facts).join("\n") && turn.trimEnd().endsWith(`${REQUEST_DELIMITER}${facts.text}`.trimEnd());
+}
+
 export class RequestError extends Error {
   constructor(
     readonly status: number,

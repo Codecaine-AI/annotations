@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 
 import { Dispatcher, MARKER, sendingMarker } from "./dispatcher";
-import { messageTail, RequestError, type Annotation, type Source, type SourceEvent } from "./source";
+import { messageTail, RequestError, requestLead, type Annotation, type Source, type SourceEvent } from "./source";
 import { T3 } from "./t3";
 
 const PAGE = "guides/setup";
@@ -72,7 +72,7 @@ class World implements Source {
     const replies = (this.find(id).replies ??= []);
     replies.push({ id: `system-${replies.length + 1}`, author: "system", body });
   }
-  message(facts: Parameters<Source["message"]>[0]): string { return messageTail(facts, []).join("\n"); }
+  message(facts: Parameters<Source["message"]>[0]): string { return [requestLead(facts, "page"), ...messageTail(facts, [`Page: ${facts.target}`])].join("\n"); }
 
   run(): () => Promise<void> {
     const world = this;
@@ -240,6 +240,15 @@ test("after a rename, a restart finds the turns of two unbound requests in the t
   }
 });
 
+test("a restart finds the turn when the page title itself holds a request line", async () => {
+  world.pageTitle = "Old\nRequest:\nplan";
+  await stopBeforeBind("a1");
+  stop = world.run();
+  await nextTurn();
+  expect(world.turns).toEqual(["start t1"]);
+  expect(world.annotationList[0]?.thread?.id).toBe("t1");
+});
+
 test.each(["the turn never reached T3", "the thread on the marker is gone"])("a replacement thread started after a restart is found again after another stop and rename when %s", async (before) => {
   await stopBeforeBind("a1");
   if (before === "the thread on the marker is gone") {
@@ -271,7 +280,9 @@ test.each([
   { other: "another request", header: ["Annotation: a2", `Target: ${PAGE}`, "Delivery: request"], tail: ["Request:", ...OWN_HEADER] },
   { other: "another page", header: ["Annotation: a1", "Target: guides/other", "Delivery: request"], tail: ["Request:", ...OWN_HEADER] },
   { other: "another reply", header: ["Annotation: a1", `Target: ${PAGE}`, "Delivery: r9"], tail: ["Request:", ...OWN_HEADER] },
+  { other: "a request that quotes this one in full", header: ["", "Annotation: a2", `Target: ${PAGE}`, "Delivery: request"], tail: ["Request:", "Same as", ...OWN_HEADER, "Request:", "Body of a1"] },
   { other: "a person who quotes its lines", header: ["What happened to this one?", ...OWN_HEADER], tail: [] },
+  { other: "a person who quotes its lines and asks something else", header: ["Look:", ...OWN_HEADER], tail: ["Request:", "Is this one done?"] },
 ])("after a rename, a thread under the old title that holds the turn of $other is not taken for the request", async ({ header, tail }) => {
   await stopBeforeBind("a1");
   world.threads = [{ threadId: "other", title: "Old · docs", status: "running", turns: [[...header, ...tail].join("\n")] }];

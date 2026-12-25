@@ -1,5 +1,5 @@
 import type { Surface } from "./config";
-import { DISPATCHER_ACTOR, REQUEST_DELIMITER, RequestError, targetLine, turnHeader, type Annotation, type AnnotationReply, type RequestFacts, type Source } from "./source";
+import { DISPATCHER_ACTOR, isTurnFor, REQUEST_DELIMITER, RequestError, targetLine, turnHeader, type Annotation, type AnnotationReply, type RequestFacts, type Source } from "./source";
 import type { T3 } from "./t3";
 
 /** Completion marker: the turn is in the thread and the annotation records which replies it carried. */
@@ -456,17 +456,25 @@ export class Dispatcher {
       // An earlier process wrote the marker and stopped before or after the T3 call. The thread named
       // on the marker, or the one a new-thread start made, holds the turn only if the call landed.
       // With `own`, this process saw its call fail, so the turn goes out now.
-      const wanted = turnHeader(this.facts(item, title, delivery));
-      const candidates = new Set([threadId, live]);
-      if (newThreadTitle !== undefined) {
-        // The target can have a new title since. The thread still has the one on the marker.
-        for (const thread of await this.deps.t3.list(item.source.t3Project)) if (thread.title === newThreadTitle) candidates.add(thread.threadId);
-      }
-      for (const candidate of candidates) {
-        if (!candidate) continue;
+      const facts = this.facts(item, title, delivery);
+      const wanted = turnHeader(facts);
+      const holdsTurn = async (candidate: string, matches: (turn: string) => boolean) => {
         const turns = await this.deps.t3.userTurns(candidate);
-        const landed = turns !== "gone" && turns.some((turn) => isDispatcherTurn(turn) && wanted.every((line) => headerOf(turn).includes(line)));
+        return turns !== "gone" && turns.some(matches);
+      };
+      const known = new Set([threadId, live]);
+      for (const candidate of known) {
+        if (!candidate) continue;
+        const landed = await holdsTurn(candidate, (turn) => wanted.every((line) => headerOf(turn).includes(line)) || isTurnFor(turn, facts));
         if (landed) return finish({ kind: "recovered", threadId: candidate });
+      }
+      if (newThreadTitle !== undefined) {
+        // The target can have a new title since. The thread still has the one on the marker, but so can
+        // a thread of something else, so here the whole turn has to match.
+        for (const thread of await this.deps.t3.list(item.source.t3Project)) {
+          if (thread.title !== newThreadTitle || known.has(thread.threadId)) continue;
+          if (await holdsTurn(thread.threadId, (turn) => isTurnFor(turn, facts))) return finish({ kind: "recovered", threadId: thread.threadId });
+        }
       }
     }
     return sendNow(live);
@@ -526,11 +534,6 @@ export class Dispatcher {
     }
     return null;
   }
-}
-
-/** Whether a turn has the request line of a dispatcher turn. A person who quotes only the header has none. T3 can trim an empty request's last newline. */
-function isDispatcherTurn(turn: string): boolean {
-  return `${turn}\n`.includes(REQUEST_DELIMITER);
 }
 
 /** A dispatcher turn's lines before `Request:`, so request text that copies a header line matches nothing. */
