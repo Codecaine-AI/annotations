@@ -122,7 +122,9 @@ with `launchctl kickstart -k gui/$(id -u)/ai.codecaine.dispatcher`.
   in-flight deliveries, because no stream replays.
 - **Failure.** A failed dispatch is retried after 5 seconds, doubling per
   failure up to 5 minutes, on one timer per annotation. A new event for an
-  annotation in backoff waits for that timer. A retry after T3 accepted the
+  annotation in backoff waits for that timer. A failed page read after a page
+  change event is retried with the same delays, on one timer per page, until
+  the page answers 404 or the stream drops. A retry after T3 accepted the
   turn redoes only the studio writes. A dropped stream reconnects after 2
   seconds, doubling to 1 minute while the server stays down, and re-reads the
   state file.

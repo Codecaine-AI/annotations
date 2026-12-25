@@ -1,5 +1,5 @@
 import type { Surface } from "./config";
-import { DISPATCHER_ACTOR, REQUEST_DELIMITER, targetLine, turnHeader, type Annotation, type AnnotationReply, type RequestFacts, type Source } from "./source";
+import { DISPATCHER_ACTOR, REQUEST_DELIMITER, RequestError, targetLine, turnHeader, type Annotation, type AnnotationReply, type RequestFacts, type Source } from "./source";
 import type { T3 } from "./t3";
 
 /** Completion marker: the turn is in the thread and the annotation records which replies it carried. */
@@ -139,6 +139,8 @@ export type DispatcherDeps = {
 };
 
 type Key = string;
+/** The pages of one stream connection whose read failed after a page event. `waiting` holds the ones with a retry timer. */
+type PageRetries = { signal: AbortSignal; waiting: Set<string>; failures: Map<string, number> };
 type Target = { source: Source; target: string; annotationId: string };
 /** What this process knows about a delivery it wrote a `Sending` marker for. `accepted` holds the thread id once T3 took the turn. */
 type Attempt = { delivered: string; accepted: string | null };
@@ -200,6 +202,7 @@ export class Dispatcher {
     while (!signal.aborted) {
       const connection = new AbortController();
       const retrySignal = AbortSignal.any([signal, connection.signal]);
+      const pageRetries: PageRetries = { signal: retrySignal, waiting: new Set(), failures: new Map() };
       try {
         for await (const event of source.events(signal)) {
           if (event.kind === "open") {
@@ -209,7 +212,7 @@ export class Dispatcher {
             continue;
           }
           if (event.kind === "touched") {
-            void this.checkTarget(source, event.target).catch((error) => log(`check ${event.target} failed: ${message(error)}`));
+            void this.checkTouched(source, event.target, pageRetries);
             continue;
           }
           if (event.actor === DISPATCHER_ACTOR) continue;
@@ -226,6 +229,38 @@ export class Dispatcher {
       }
       downs += 1;
       if (!signal.aborted) await sleep(Math.min(this.reconnectMs * 2 ** (downs - 1), MAX_RECONNECT_MS), signal);
+    }
+  }
+
+  /**
+   * Reads a page that changed, and reads it again with backoff while the read
+   * fails: the event was the only sign of its request. Events during the wait
+   * are covered by the retry, so each page has one. It ends when the page is
+   * gone or the connection closes, because the next connection scans every page.
+   * A read that answers after that hands out nothing.
+   */
+  private async checkTouched(source: Source, target: string, { signal, waiting, failures }: PageRetries): Promise<void> {
+    while (!waiting.has(target)) {
+      try {
+        await this.checkTarget(source, target, signal);
+        failures.delete(target);
+        return;
+      } catch (error) {
+        const gone = error instanceof RequestError && error.status === 404;
+        if (gone) failures.delete(target);
+        if (gone || signal.aborted || waiting.has(target)) {
+          this.deps.log(`[${source.surface}] check ${target} failed: ${message(error)}`);
+          return;
+        }
+        const failed = (failures.get(target) ?? 0) + 1;
+        failures.set(target, failed);
+        const delay = Math.min(this.retryMs * 2 ** (failed - 1), MAX_RETRY_MS);
+        this.deps.log(`[${source.surface}] check ${target} failed (${failed}x), retry in ${delay}ms: ${message(error)}`);
+        waiting.add(target);
+        await sleep(delay, signal);
+        waiting.delete(target);
+        if (signal.aborted) return;
+      }
     }
   }
 
