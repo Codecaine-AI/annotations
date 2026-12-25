@@ -1,11 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-
-// The repo root preloads happy-dom for the React tests. This package speaks
-// HTTP and SSE, so it needs Bun's own fetch and streams back.
-if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister();
-
+import "../test/no-happy-dom";
 import { FakeCanvasStudio } from "../test/fake-canvas-studio";
 import { FakeDocs } from "../test/fake-docs-server";
 import { flag, useFakeT3 } from "../test/fake-t3";

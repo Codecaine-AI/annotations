@@ -26,8 +26,6 @@ export type DispatcherConfig = {
    * role `mirror` or `backup`): loadConfig refuses one.
    */
   t3Project?: string;
-  /** The work folder for docs threads, such as a scratch folder. Overrides `t3Project` when set. */
-  workFolder?: string;
   /** Canvas Studio base URL, whose file API serves the boards and their annotation events. */
   canvasStudioUrl: string;
   /** T3 project for standalone boards: the canvas repo. */
@@ -121,7 +119,6 @@ export async function loadConfig(env: Record<string, string | undefined> = proce
     docsStateFile: pick("docsStateFile") ?? DEFAULT_DOCS_STATE_FILE,
     docsProject,
     t3Project,
-    workFolder,
     canvasStudioUrl: pick("canvasStudioUrl") ?? DEFAULT_CANVAS_STUDIO_URL,
     canvasT3Project,
     promptStateFile: pick("promptStateFile") ?? DEFAULT_PROMPT_STATE_FILE,

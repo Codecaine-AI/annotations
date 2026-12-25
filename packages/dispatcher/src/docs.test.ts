@@ -1,15 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-
-// The repo root preloads happy-dom for the React tests. This package speaks
-// HTTP and SSE, so it needs Bun's own fetch and streams back.
-if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister();
-
+import "../test/no-happy-dom";
 import { FakeDocs } from "../test/fake-docs-server";
+import { useFakeT3 } from "../test/fake-t3";
 import { Dispatcher, MARKER, sendingMarker, threadTitle } from "./dispatcher";
 import { DocsSource } from "./docs";
 import { T3 } from "./t3";
@@ -30,21 +25,10 @@ const TWIN_PAGE = "guides/twin";
 const OTHER_TWIN_PAGE = "archive/twin";
 const TWIN_TITLE = "Twin Guide";
 
-type Call = { args: string[]; stdin: string };
-
 let fake: FakeDocs;
-let state: string;
+let t3: ReturnType<typeof useFakeT3>;
 let stop: () => Promise<void>;
 
-const calls = (): Call[] => {
-  const file = join(state, "calls.jsonl");
-  if (!existsSync(file)) return [];
-  return readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Call);
-};
-const callsOf = (subcommand: string): Call[] => calls().filter((call) => call.args[1] === subcommand);
-/** The turns T3 received for one annotation: thread starts and sends whose message names it. */
-const turnsFor = (annotationId: string): Call[] =>
-  calls().filter((call) => (call.args[1] === "start" || call.args[1] === "send") && call.stdin.includes(`Annotation: ${annotationId}`));
 /** The dispatcher's completion markers on an annotation. */
 const sentMarkers = (annotationId: string) =>
   fake.annotation(annotationId).replies?.filter((reply) => reply.author === "system" && reply.body.startsWith(MARKER)) ?? [];
@@ -67,9 +51,7 @@ async function startDispatcher(options: { retryMs?: number } = {}): Promise<() =
 }
 
 beforeAll(async () => {
-  state = mkdtempSync(join(tmpdir(), "dispatcher-test-"));
-  process.env.T3_FAKE_STATE = state;
-  process.env.PATH = `${join(import.meta.dir, "..", "test", "bin")}:${process.env.PATH}`;
+  t3 = useFakeT3();
   fake = new FakeDocs({
     [PAGE]: TITLE, [SETUP_PAGE]: SETUP_TITLE, [BROKEN_PAGE]: BROKEN_TITLE, [RACE_PAGE]: RACE_TITLE,
     [RECOVER_PAGE]: RECOVER_TITLE,
@@ -88,7 +70,7 @@ test("a request on a page with no thread starts one, binds it, and tells the Lab
   const { id } = await fake.file(PAGE, "Rewrite the intro", "ford");
   await fake.whenever(() => sentMarkers(id).length === 1);
 
-  const start = callsOf("start")[0];
+  const start = t3.callsOf("start")[0];
   expect(start?.args.slice(0, 4)).toEqual(["thread", "start", PROJECT, "-"]);
   expect(start?.args[start.args.indexOf("--title") + 1]).toBe(`${TITLE} · docs`);
   expect(start?.args[start.args.indexOf("--provider") + 1]).toBe(MODEL.provider);
@@ -121,8 +103,8 @@ test("a second request after the first resolves reuses the page's thread", async
   await fake.whenever(() => sentMarkers(id).length === 1);
 
   expect(fake.annotation(id).thread?.id).toBe(threadId);
-  expect(callsOf("start")).toHaveLength(1);
-  const send = callsOf("send").at(-1);
+  expect(t3.callsOf("start")).toHaveLength(1);
+  const send = t3.callsOf("send").at(-1);
   expect(send?.args[2]).toBe(threadId);
   for (const fact of [id, PAGE, "Now tighten the summary"]) expect(send?.stdin).toContain(fact);
 });
@@ -133,7 +115,7 @@ test("a human reply reaches the thread and an agent reply does not", async () =>
   await fake.reply(PAGE, id, "Also shorten the first paragraph.", "ford");
   await fake.whenever(() => sentMarkers(id).length === 2);
 
-  const sends = callsOf("send");
+  const sends = t3.callsOf("send");
   expect(sends).toHaveLength(2);
   expect(sends[1]?.stdin).toContain("Also shorten the first paragraph.");
   expect(sends[1]?.stdin).not.toContain("Tightened.");
@@ -141,7 +123,7 @@ test("a human reply reaches the thread and an agent reply does not", async () =>
 
 test("when the page's thread is gone, the next request starts a fresh one", async () => {
   const oldThreadId = fake.annotations(PAGE)[0]?.thread?.id ?? "";
-  writeFileSync(join(state, "gone.json"), JSON.stringify([oldThreadId]));
+  writeFileSync(join(t3.state, "gone.json"), JSON.stringify([oldThreadId]));
 
   const { id } = await fake.file(PAGE, "Add a glossary", "ford");
   await fake.whenever(() => sentMarkers(id).length === 1);
@@ -149,8 +131,8 @@ test("when the page's thread is gone, the next request starts a fresh one", asyn
   const newThreadId = fake.annotation(id).thread?.id;
   expect(newThreadId).toMatch(/^[0-9a-f-]{36}$/);
   expect(newThreadId).not.toBe(oldThreadId);
-  expect(callsOf("start")).toHaveLength(2);
-  expect(callsOf("send").filter((call) => call.args[2] === oldThreadId)).toHaveLength(2);
+  expect(t3.callsOf("start")).toHaveLength(2);
+  expect(t3.callsOf("send").filter((call) => call.args[2] === oldThreadId)).toHaveLength(2);
 });
 
 test("a request written outside the API is dispatched when the page's file changes", async () => {
@@ -158,7 +140,7 @@ test("a request written outside the API is dispatched when the page's file chang
   fake.touch(PAGE);
   await fake.whenever(() => sentMarkers(written.id).length === 1);
 
-  const send = callsOf("send").at(-1);
+  const send = t3.callsOf("send").at(-1);
   expect(send?.args[2]).toBe(fake.annotation(written.id).thread?.id);
   expect(send?.stdin).toContain("Link the glossary from the intro");
 });
@@ -174,22 +156,22 @@ test("on start it dispatches open requests filed while it was down and reuses th
     status: "completed",
     messages: [{ role: "user", text: `Annotation: ${resolved.id}\nTarget: ${SETUP_PAGE}\nDelivery: request\nRequest:\nOld request` }],
   };
-  const threads = JSON.parse(readFileSync(join(state, "threads.json"), "utf8")) as unknown[];
+  const threads = JSON.parse(readFileSync(join(t3.state, "threads.json"), "utf8")) as unknown[];
   const sameTitle = {
     ...handMade,
     threadId: "22222222-3333-4444-8555-666666666666",
     messages: [{ role: "user", text: `Request context\nRequest:\nTarget: ${SETUP_PAGE}` }],
   };
-  writeFileSync(join(state, "threads.json"), JSON.stringify([sameTitle, handMade, ...threads]));
+  writeFileSync(join(t3.state, "threads.json"), JSON.stringify([sameTitle, handMade, ...threads]));
 
   stop = await startDispatcher();
   await fake.whenever(() => sentMarkers(pending.id).length === 1);
 
   expect(fake.annotation(pending.id).thread).toEqual({ id: handMade.threadId, title: `${SETUP_TITLE} · docs` });
-  const send = callsOf("send").at(-1);
+  const send = t3.callsOf("send").at(-1);
   expect(send?.args[2]).toBe(handMade.threadId);
   expect(send?.stdin).toContain("Document the install");
-  expect(callsOf("start")).toHaveLength(2);
+  expect(t3.callsOf("start")).toHaveLength(2);
   expect(fake.annotation(resolved.id).thread).toBeUndefined();
   expect(fake.annotation(resolved.id).replies).toEqual([]);
   expect(fake.annotation(note.id).thread).toBeUndefined();
@@ -207,7 +189,7 @@ test("a human reply that lands while a dispatch is in flight is delivered next, 
   const { id } = await fake.file(PAGE, "Describe the data model", "ford");
   await fake.whenever(() => sentMarkers(id).length === 2);
 
-  const turns = turnsFor(id);
+  const turns = t3.turnsFor(id);
   expect(turns).toHaveLength(2);
   expect(turns[0]?.stdin).toContain("Describe the data model");
   expect(turns[1]?.stdin).toContain("Also add a diagram.");
@@ -218,9 +200,9 @@ test("a human reply that lands while a dispatch is in flight is delivered next, 
   await fake.reply(PAGE, id, "Done.", "agent");
   await fake.reply(PAGE, id, "One more: add a legend.", "ford");
   await fake.whenever(() => sentMarkers(id).length === 3);
-  expect(turnsFor(id)).toHaveLength(3);
-  expect(turnsFor(id)[2]?.stdin).toContain("One more: add a legend.");
-  expect(turnsFor(id)[2]?.stdin).not.toContain("Done.");
+  expect(t3.turnsFor(id)).toHaveLength(3);
+  expect(t3.turnsFor(id)[2]?.stdin).toContain("One more: add a legend.");
+  expect(t3.turnsFor(id)[2]?.stdin).not.toContain("Done.");
 });
 
 test("a Docs failure after T3 accepted the turn is retried without a second turn, in process and across a restart", async () => {
@@ -232,8 +214,8 @@ test("a Docs failure after T3 accepted the turn is retried without a second turn
   const first = await fake.file(SETUP_PAGE, "Add the uninstall steps", "ford");
   await fake.whenever(() => sentMarkers(first.id).length === 1);
   expect(fake.rejectedBinds).toBe(1);
-  expect(turnsFor(first.id)).toHaveLength(1);
-  expect(fake.annotation(first.id).thread?.id).toBe(turnsFor(first.id)[0]?.args[2]);
+  expect(t3.turnsFor(first.id)).toHaveLength(1);
+  expect(fake.annotation(first.id).thread?.id).toBe(t3.turnsFor(first.id)[0]?.args[2]);
 
   // Across a restart: the dispatcher dies between the failed bind and its retry.
   await stop();
@@ -242,13 +224,13 @@ test("a Docs failure after T3 accepted the turn is retried without a second turn
   const second = await fake.file(SETUP_PAGE, "Add the log path", "ford");
   await fake.whenever(() => fake.rejectedBinds === 2);
   await stop();
-  expect(turnsFor(second.id)).toHaveLength(1);
+  expect(t3.turnsFor(second.id)).toHaveLength(1);
   expect(sentMarkers(second.id)).toHaveLength(0);
 
   stop = await startDispatcher();
   await fake.whenever(() => sentMarkers(second.id).length === 1);
-  expect(turnsFor(second.id)).toHaveLength(1);
-  expect(fake.annotation(second.id).thread?.id).toBe(turnsFor(second.id)[0]?.args[2]);
+  expect(t3.turnsFor(second.id)).toHaveLength(1);
+  expect(fake.annotation(second.id).thread?.id).toBe(t3.turnsFor(second.id)[0]?.args[2]);
   expect(sentMarkers(second.id)[0]?.body).toContain("restart");
 });
 
@@ -274,22 +256,22 @@ test("a failing annotation backs off on one timer, and new events for it wait fo
   const [first = 0, second = 0, third = 0] = fake.bundleReads(BROKEN_PAGE);
   expect(second - first).toBeGreaterThanOrEqual(180);
   expect(third - second).toBeGreaterThanOrEqual(360);
-  expect(turnsFor(id)).toHaveLength(0);
+  expect(t3.turnsFor(id)).toHaveLength(0);
 });
 
 test("a request whose thread start failed is sent to the thread another request started meanwhile", async () => {
   await stop();
   stop = await startDispatcher({ retryMs: 1_000 });
-  writeFileSync(join(state, "fail-start"), "");
+  writeFileSync(join(t3.state, "fail-start"), "");
 
   const failed = await fake.file(RACE_PAGE, "Explain the race", "ford");
-  await fake.whenever(() => !existsSync(join(state, "fail-start")));
+  await fake.whenever(() => !existsSync(join(t3.state, "fail-start")));
   const other = await fake.file(RACE_PAGE, "Add an example", "ford");
   await fake.whenever(() => sentMarkers(other.id).length === 1);
   const threadId = fake.annotation(other.id).thread?.id ?? "";
 
   await fake.whenever(() => sentMarkers(failed.id).length === 1);
-  const turns = turnsFor(failed.id);
+  const turns = t3.turnsFor(failed.id);
   expect(turns.map((call) => call.args[1])).toEqual(["start", "send"]);
   expect(turns[1]?.args[2]).toBe(threadId);
   expect(fake.annotation(failed.id).thread?.id).toBe(threadId);
@@ -305,11 +287,11 @@ test("after a restart, a delivery whose Sending marker landed but whose turn nev
   await stop();
   const lost = fake.seed(RECOVER_PAGE, { body: "Add the crash window", intent: "agent-request", author: "ford" });
   fake.inject(RECOVER_PAGE, lost.id, sendingMarker(threadTitle("docs", RECOVER_TITLE), threadId, "request"), "system");
-  expect(turnsFor(lost.id)).toHaveLength(0);
+  expect(t3.turnsFor(lost.id)).toHaveLength(0);
 
   stop = await startDispatcher();
   await fake.whenever(() => sentMarkers(lost.id).length === 1);
-  expect(turnsFor(lost.id).map((call) => call.args.slice(1, 3))).toEqual([["send", threadId]]);
+  expect(t3.turnsFor(lost.id).map((call) => call.args.slice(1, 3))).toEqual([["send", threadId]]);
   expect(sentMarkers(lost.id)[0]?.body).not.toContain("restart");
 });
 
@@ -320,7 +302,7 @@ test("two pages with the same title each get their own thread", async () => {
   await fake.whenever(() => sentMarkers(second.id).length === 1);
 
   const firstThread = fake.annotation(first.id).thread?.id ?? "";
-  expect(turnsFor(second.id).map((call) => call.args[1])).toEqual(["start"]);
+  expect(t3.turnsFor(second.id).map((call) => call.args[1])).toEqual(["start"]);
   expect(fake.annotation(second.id).thread?.id).not.toBe(firstThread);
   expect(fake.annotation(second.id).thread?.title).toBe(`${TWIN_TITLE} · docs`);
 });

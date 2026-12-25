@@ -10,10 +10,10 @@
  */
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 
 import type { AnnotationChange, AnnotationReply, AnnotationThread } from "../src/source";
 import { SseFixture } from "./sse-fixture";
+import { Waiters } from "./waiters";
 
 export type PromptAnnotation = {
   id: string;
@@ -27,9 +27,8 @@ export type PromptAnnotation = {
   thread?: AnnotationThread;
 };
 type Prompt = { id: string; title: string; path: string; annotations: PromptAnnotation[] };
-type Waiter = { predicate: () => boolean; resolve: () => void };
 
-export class FakePromptService {
+export class FakePromptService extends Waiters {
   token = randomBytes(32).toString("hex");
   /** Every token this service has used. */
   readonly tokens: string[] = [this.token];
@@ -37,9 +36,7 @@ export class FakePromptService {
   readonly url: string;
   private readonly server: ReturnType<typeof Bun.serve>;
   private readonly events = new SseFixture();
-  private waiters: Waiter[] = [];
   private counter = 0;
-  unauthorized = 0;
   /** How many `/rpc` calls (catalog discoveries) this server has answered. */
   rpcCalls = 0;
   /** Called before a reply is appended, with the annotation and the reply body. A test uses it to act inside a dispatch's window. */
@@ -55,15 +52,11 @@ export class FakePromptService {
     readonly stateFile: string,
     prompts: { id: string; title: string; path: string }[],
   ) {
+    super();
     for (const prompt of prompts) this.prompts.set(prompt.path, { ...prompt, annotations: [] });
     this.server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => this.handle(request) });
     this.url = `http://127.0.0.1:${this.server.port}`;
     this.writeState();
-  }
-
-  /** The dispatcher's target for a prompt path. */
-  target(path: string): string {
-    return join(this.root, path);
   }
 
   stop(): void {
@@ -85,11 +78,6 @@ export class FakePromptService {
       if (found) return found;
     }
     throw new Error(`no annotation ${id}`);
-  }
-
-  whenever(predicate: () => boolean): Promise<void> {
-    if (predicate()) return Promise.resolve();
-    return new Promise((resolve) => this.waiters.push({ predicate, resolve }));
   }
 
   subscribed(): Promise<void> {
@@ -182,12 +170,6 @@ export class FakePromptService {
     this.wake();
   }
 
-  private wake(): void {
-    const ready = this.waiters.filter((waiter) => waiter.predicate());
-    this.waiters = this.waiters.filter((waiter) => !ready.includes(waiter));
-    for (const waiter of ready) waiter.resolve();
-  }
-
   private addReply(path: string, annotation: PromptAnnotation, body: string, author: string): void {
     this.counter += 1;
     annotation.replies = [...(annotation.replies ?? []), { id: `reply-${this.counter}`, author, body, createdAt: new Date().toISOString() }];
@@ -202,7 +184,6 @@ export class FakePromptService {
 
   private async route(request: Request): Promise<Response> {
     if (request.headers.get("authorization") !== `Bearer ${this.token}`) {
-      this.unauthorized += 1;
       return new Response("Unauthorized", { status: 401 });
     }
     const url = new URL(request.url);

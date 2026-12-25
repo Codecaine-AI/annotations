@@ -1,9 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
+import "../test/no-happy-dom";
 import { sseJson } from "./source";
-
-if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister();
 
 test("CRLF event frames deliver the same open and change signals as LF frames", async () => {
   const change = { annotationId: "a1", change: "created" };
