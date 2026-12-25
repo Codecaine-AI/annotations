@@ -95,7 +95,11 @@ with `launchctl kickstart -k gui/$(id -u)/ai.codecaine.dispatcher`.
   sit around them. With no marker yet, an open request is new and its text is
   the body plus any human replies so far.
 - **Which thread.** The newest `thread` field among the page's, board's or
-  prompt's annotations, when `t3 thread show` confirms it still exists. Else a
+  prompt's annotations, when `t3 thread show` confirms it still exists. When T3
+  reports that thread missing, a new delivery takes the next newest one that
+  still exists. While another delivery on the same target is in flight, the
+  title lookup below comes first, and then the thread that its marker names.
+  Any other error is not a missing thread, and the dispatch is retried. Else a
   thread in the surface's T3 project with the same thread title, surface
   suffix included, from `t3 thread list`, that also holds a turn naming the
   target, because two pages can share a title. Else `t3 thread start`. The suffix
@@ -112,7 +116,8 @@ with `launchctl kickstart -k gui/$(id -u)/ai.codecaine.dispatcher`.
   marker with no `Sent` after it is completed on restart. The dispatcher looks
   for the turn in the thread the marker names and in the target's own thread.
   When it is there, no second turn goes out and the `Sent` marker carries a
-  note. When it is not, the turn goes out now, under a new `Sending` marker.
+  note. When it is not, the turn goes out now, under a new `Sending` marker. It
+  goes to the thread that the old marker names while T3 still has it.
   Each turn carries a random `Key:` line, and its marker shows only a hash of
   it, the check. A turn is there only when its key fits a check, so quoted or
   handwritten text never counts as a turn that was sent. A marker of an older

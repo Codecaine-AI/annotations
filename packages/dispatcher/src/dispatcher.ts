@@ -434,7 +434,7 @@ export class Dispatcher {
         return;
       case "pending": {
         const title = await source.title(target);
-        const existing = await this.liveThread(source, target, annotations, title);
+        const existing = await this.threadForNewDelivery(source, target, annotations, title);
         const key = await this.announce(item, title, existing, state.delivery);
         this.attempts.set(keyOf(item), { delivered: state.delivery.delivered, accepted: null });
         return this.deliver({ item, annotation, title, delivery: state.delivery, handoff: { kind: "unsent", threadId: existing, key } });
@@ -481,10 +481,14 @@ export class Dispatcher {
         if (landed) return finish({ kind: "recovered", threadId: candidate });
       }
     }
-    // The marker of an earlier process has a check whose key is lost, so the turn needs a new announcement.
+    // The turn goes to the thread on the marker while T3 has it: the page's other deliveries can move `live`.
+    const destination = threadId && (await this.deps.t3.show(threadId)) === "alive" ? threadId : live;
+    // A new announcement is needed for another destination, or a restart looks in the wrong place. It is
+    // also needed when the marker of an earlier process has a check whose key is lost.
     const known = this.keys.get(keyOf(item));
-    const key = known && checks?.includes(checkOf(known)) ? known : await this.announce(item, title, live, delivery);
-    return finish({ kind: "unsent", threadId: live, key });
+    const reusable = destination === threadId && known && checks?.includes(checkOf(known));
+    const key = reusable ? known : await this.announce(item, title, destination, delivery);
+    return finish({ kind: "unsent", threadId: destination, key });
   }
 
   private facts(item: Target, title: string, delivery: Delivery): RequestFacts {
@@ -518,6 +522,34 @@ export class Dispatcher {
     if (recovered) log(`completed ${target} ${annotationId} -> thread ${threadId} after a restart`);
     this.attempts.delete(key);
     this.keys.delete(key);
+  }
+
+  /**
+   * The thread for a delivery with no `Sending` marker yet: the newest bound
+   * thread that T3 still has, else what `liveThread` finds.
+   *
+   * While another delivery on the target is open, `liveThread` decides first:
+   * the open one can have a thread that nothing is bound to yet, and a bind to
+   * an older thread would hide it. Before a new thread starts, the threads that
+   * the open markers name are tried, or a restart could miss the new one.
+   */
+  private async threadForNewDelivery(source: Source, target: string, annotations: Annotation[], title: string): Promise<string | null> {
+    const newestFirst = annotations.toSorted((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+    const open = newestFirst.map(deliveryState).filter((state) => state.kind === "in-flight");
+    if (open.length === 0) {
+      return (await this.firstAlive(source, newestFirst.map((item) => item.thread?.id))) ?? this.liveThread(source, target, annotations, title);
+    }
+    return (await this.liveThread(source, target, annotations, title)) ?? this.firstAlive(source, open.map((state) => state.threadId));
+  }
+
+  /** The first of these threads that T3 still has. Only a thread that T3 reports missing is passed over. Any other failure throws. */
+  private async firstAlive(source: Source, threadIds: (string | null | undefined)[]): Promise<string | null> {
+    for (const threadId of new Set(threadIds)) {
+      if (!threadId) continue;
+      if ((await this.deps.t3.show(threadId)) === "alive") return threadId;
+      this.deps.log(`[${source.surface}] thread ${threadId} is gone`);
+    }
+    return null;
   }
 
   /**
