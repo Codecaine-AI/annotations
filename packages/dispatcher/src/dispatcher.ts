@@ -1,5 +1,5 @@
 import type { Surface } from "./config";
-import { DISPATCHER_ACTOR, REQUEST_DELIMITER, RequestError, targetLine, turnHeader, type Annotation, type AnnotationReply, type RequestFacts, type Source } from "./source";
+import { checkOf, DISPATCHER_ACTOR, keyIn, newKey, REQUEST_DELIMITER, RequestError, targetLine, turnHeader, type Annotation, type AnnotationReply, type RequestFacts, type Source } from "./source";
 import type { T3 } from "./t3";
 
 /** Completion marker: the turn is in the thread and the annotation records which replies it carried. */
@@ -24,16 +24,18 @@ export type Delivery = { kind: "created" | "replied"; text: string; delivered: s
 /**
  * Where an annotation stands: nothing to do, a delivery with a `Sending`
  * marker and no `Sent` marker after it (`threadId` is set when the marker
- * named a thread), or the next delivery to record and send.
+ * named a thread, `checks` when its markers carry any), or the next delivery to
+ * record and send.
  */
 export type DeliveryState =
   | { kind: "idle" }
-  | { kind: "in-flight"; delivery: Delivery; threadId: string | null }
+  | { kind: "in-flight"; delivery: Delivery; threadId: string | null; checks?: string[] }
   | { kind: "pending"; delivery: Delivery };
 
-type Marker = { state: "sending" | "sent"; delivered: string | null; threadId: string | null; index: number };
+type Marker = { state: "sending" | "sent"; delivered: string | null; threadId: string | null; check?: string; index: number };
 
 const THREAD_IN_MARKER = /^(?:Sent|Sending) to T3 thread ".*" \(t3-thread:\/\/v1\/([^)\s]+)\)\.$/s;
+const CHECK_IN_MARKER = /^Sending to T3 (?:as a new )?thread ".*" check "([0-9a-f]{32})"(?: \(t3-thread:\/\/v1\/[^)\s]+\))?\.$/s;
 const DELIVERY_IN_MARKER = /Delivery: (request|reply (\S+?))\.(?=$| Completed after a dispatcher restart:)/g;
 const RECOVERY_NOTE = " Completed after a dispatcher restart: the thread already had this turn.";
 
@@ -49,7 +51,7 @@ function parseMarker(reply: AnnotationReply, index: number): Marker | null {
   const delivery = Array.from(body.matchAll(DELIVERY_IN_MARKER)).at(-1);
   const delivered = delivery ? (delivery[1] === "request" ? "request" : (delivery[2] ?? null)) : null;
   const header = body.slice(0, delivery?.index).trimEnd();
-  return { state, delivered, threadId: THREAD_IN_MARKER.exec(header)?.[1] ?? null, index };
+  return { state, delivered, threadId: THREAD_IN_MARKER.exec(header)?.[1] ?? null, check: CHECK_IN_MARKER.exec(header)?.[1], index };
 }
 
 /** The index in `replies` through which `marker` says everything is delivered. A marker with no delivery (an old format) covers the replies before it. */
@@ -85,10 +87,12 @@ function describeDelivery(delivered: string): string {
   return delivered === "request" ? "Delivery: request." : `Delivery: reply ${delivered}.`;
 }
 
-export function sendingMarker(title: string, threadId: string | null, delivered: string): string {
+/** `check` sits before the link, where a version that does not know it reads it as a part of the title. */
+export function sendingMarker(title: string, threadId: string | null, delivered: string, check?: string): string {
+  const name = check ? `"${title}" check "${check}"` : `"${title}"`;
   return threadId
-    ? `${SENDING_MARKER} thread "${title}" (t3-thread://v1/${threadId}). ${describeDelivery(delivered)}`
-    : `${SENDING_MARKER} as a new thread "${title}". ${describeDelivery(delivered)}`;
+    ? `${SENDING_MARKER} thread ${name} (t3-thread://v1/${threadId}). ${describeDelivery(delivered)}`
+    : `${SENDING_MARKER} as a new thread ${name}. ${describeDelivery(delivered)}`;
 }
 
 export function sentMarker(title: string, threadId: string, delivered: string, recovered: boolean): string {
@@ -121,7 +125,14 @@ export function deliveryState(annotation: Annotation): DeliveryState {
   const from = lastSent ? deliveredIndex(replies, lastSent) : -1;
   if (sending) {
     const text = deliveryText(kind, annotation, humanReplies(replies, from, deliveredIndex(replies, sending)));
-    return { kind: "in-flight", delivery: { kind, text, delivered: sending.delivered ?? "request" }, threadId: sending.threadId };
+    // A restart announces an unsent delivery again, and a turn for an earlier announcement can still show up.
+    const checks = markers.flatMap((marker) => (marker.index > (lastSent?.index ?? -1) && marker.delivered === sending.delivered && marker.check ? [marker.check] : []));
+    return {
+      kind: "in-flight",
+      delivery: { kind, text, delivered: sending.delivered ?? "request" },
+      threadId: sending.threadId,
+      ...(checks.length > 0 ? { checks } : {}),
+    };
   }
   const fresh = humanReplies(replies, from, replies.length - 1);
   if (fresh.length === 0 && kind === "replied") return idle;
@@ -149,7 +160,7 @@ type Attempt = { delivered: string; accepted: string | null };
  * took it from this process, and `recovered` that the thread already holds
  * the turn an earlier process sent before it stopped.
  */
-type Handoff = { kind: "unsent"; threadId: string | null } | { kind: "accepted" | "recovered"; threadId: string };
+type Handoff = { kind: "unsent"; threadId: string | null; key: string } | { kind: "accepted" | "recovered"; threadId: string };
 
 const MAX_RETRY_MS = 5 * 60_000;
 const MAX_RECONNECT_MS = 60_000;
@@ -172,6 +183,8 @@ export class Dispatcher {
   private readonly retries = new Map<Key, ReturnType<typeof setTimeout>>();
   /** Deliveries this process has written a `Sending` marker for and not completed. */
   private readonly attempts = new Map<Key, Attempt>();
+  /** The key of the last delivery this process announced for an annotation. */
+  private readonly keys = new Map<Key, string>();
   private draining = false;
   private signal: AbortSignal = new AbortController().signal;
   private readonly retryMs: number;
@@ -415,16 +428,16 @@ export class Dispatcher {
       case "idle":
         return;
       case "in-flight":
-        await this.complete({ item, annotations, annotation, delivery: state.delivery, threadId: state.threadId });
+        await this.complete({ item, annotations, annotation, delivery: state.delivery, threadId: state.threadId, checks: state.checks });
         // A reply that landed while the delivery was in flight is pending now, so look again.
         this.enqueue(item);
         return;
       case "pending": {
         const title = await source.title(target);
         const existing = await this.liveThread(source, target, annotations, title);
-        await source.reply(target, annotationId, sendingMarker(threadTitle(source.surface, title), existing, state.delivery.delivered));
+        const key = await this.announce(item, title, existing, state.delivery);
         this.attempts.set(keyOf(item), { delivered: state.delivery.delivered, accepted: null });
-        return this.deliver({ item, annotation, title, delivery: state.delivery, handoff: { kind: "unsent", threadId: existing } });
+        return this.deliver({ item, annotation, title, delivery: state.delivery, handoff: { kind: "unsent", threadId: existing, key } });
       }
       default: {
         const _exhaustive: never = state;
@@ -433,9 +446,18 @@ export class Dispatcher {
     }
   }
 
+  /** Writes the `Sending` marker and returns the key that the turn must carry. */
+  private async announce(item: Target, title: string, threadId: string | null, delivery: Delivery): Promise<string> {
+    const key = newKey();
+    // Before the write: its answer can be lost after the marker is saved, and the retry then needs this key.
+    this.keys.set(keyOf(item), key);
+    await item.source.reply(item.target, item.annotationId, sendingMarker(threadTitle(item.source.surface, title), threadId, delivery.delivered, checkOf(key)));
+    return key;
+  }
+
   /** Finishes a delivery whose `Sending` marker is on the annotation: the T3 call unless the thread already has the turn, then the studio writes. */
-  private async complete(step: { item: Target; annotations: Annotation[]; annotation: Annotation; delivery: Delivery; threadId: string | null }): Promise<void> {
-    const { item, annotations, annotation, delivery, threadId } = step;
+  private async complete(step: { item: Target; annotations: Annotation[]; annotation: Annotation; delivery: Delivery; threadId: string | null; checks?: string[] }): Promise<void> {
+    const { item, annotations, annotation, delivery, threadId, checks } = step;
     const attempt = this.attempts.get(keyOf(item));
     const own = attempt?.delivered === delivery.delivered ? attempt : null;
     const title = await item.source.title(item.target);
@@ -446,15 +468,23 @@ export class Dispatcher {
       // An earlier process wrote the marker and stopped before or after the T3 call. The thread named
       // on the marker, or the one a new-thread start made, holds the turn only if the call landed.
       // With `own`, this process saw its call fail, so the turn goes out now.
-      const wanted = turnHeader(this.facts(item, title, delivery));
+      const facts = this.facts(item, title, delivery);
+      const isDelivery = (turn: string): boolean => {
+        const key = keyIn(turn);
+        // A marker of a version before the keys has no check. Then the whole turn must match.
+        return checks ? key !== null && checks.includes(checkOf(key)) : isWholeTurn(turn, facts);
+      };
       for (const candidate of new Set([threadId, live])) {
         if (!candidate) continue;
         const turns = await this.deps.t3.userTurns(candidate);
-        const landed = turns !== "gone" && turns.some((turn) => wanted.every((line) => headerOf(turn).includes(line)));
+        const landed = turns !== "gone" && turns.some(isDelivery);
         if (landed) return finish({ kind: "recovered", threadId: candidate });
       }
     }
-    return finish({ kind: "unsent", threadId: live });
+    // The marker of an earlier process has a check whose key is lost, so the turn needs a new announcement.
+    const known = this.keys.get(keyOf(item));
+    const key = known && checks?.includes(checkOf(known)) ? known : await this.announce(item, title, live, delivery);
+    return finish({ kind: "unsent", threadId: live, key });
   }
 
   private facts(item: Target, title: string, delivery: Delivery): RequestFacts {
@@ -468,7 +498,7 @@ export class Dispatcher {
     const { t3 } = this.deps;
     const log = (line: string) => this.deps.log(`[${source.surface}] ${line}`);
     const key = keyOf(item);
-    const facts = this.facts(item, title, delivery);
+    const facts = { ...this.facts(item, title, delivery), ...(handoff.kind === "unsent" ? { key: handoff.key } : {}) };
     const thread = threadTitle(source.surface, title);
     let threadId: string;
     if (handoff.kind !== "unsent") {
@@ -487,6 +517,7 @@ export class Dispatcher {
     await source.reply(target, annotationId, sentMarker(thread, threadId, delivery.delivered, recovered));
     if (recovered) log(`completed ${target} ${annotationId} -> thread ${threadId} after a restart`);
     this.attempts.delete(key);
+    this.keys.delete(key);
   }
 
   /**
@@ -511,6 +542,12 @@ export class Dispatcher {
     }
     return null;
   }
+}
+
+/** Whether the first header block in `turn` is this delivery's and it ends with the request text. T3 can trim the ends. */
+function isWholeTurn(turn: string, facts: RequestFacts): boolean {
+  const header = /^Annotation: .*\nTarget: .*\nDelivery: .*$/m.exec(turn)?.[0];
+  return header === turnHeader(facts).join("\n") && turn.trimEnd().endsWith(`${REQUEST_DELIMITER}${facts.text}`.trimEnd());
 }
 
 /** A dispatcher turn's lines before `Request:`, so request text that copies a header line matches nothing. */
