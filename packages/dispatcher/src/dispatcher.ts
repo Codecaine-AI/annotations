@@ -239,11 +239,12 @@ export class Dispatcher {
    * fails: the event was the only sign of its request. Events during the wait
    * are covered by the retry, so each page has one. It ends when the page is
    * gone or the connection closes, because the next connection scans every page.
+   * A read that answers after that hands out nothing.
    */
   private async checkTouched(source: Source, target: string, { signal, waiting, failures }: PageRetries): Promise<void> {
     while (!waiting.has(target)) {
       try {
-        await this.checkTarget(source, target);
+        await this.checkTarget(source, target, signal);
         failures.delete(target);
         return;
       } catch (error) {
@@ -441,6 +442,14 @@ export class Dispatcher {
     const own = attempt?.delivered === delivery.delivered ? attempt : null;
     const title = await item.source.title(item.target);
     const finish = (handoff: Handoff) => this.deliver({ item, annotation, title, delivery, handoff });
+    const sendNow = async (live: string | null) => {
+      // The marker must name where the turn goes, or a later restart looks in the wrong place after a rename.
+      const thread = threadTitle(item.source.surface, title);
+      if (live ? live !== threadId : thread !== newThreadTitle) {
+        await item.source.reply(item.target, item.annotationId, sendingMarker(thread, live, delivery.delivered));
+      }
+      return finish({ kind: "unsent", threadId: live });
+    };
     if (own?.accepted) return finish({ kind: "accepted", threadId: own.accepted });
     const live = await this.liveThread(item.source, item.target, annotations, title);
     if (!own) {
@@ -456,11 +465,11 @@ export class Dispatcher {
       for (const candidate of candidates) {
         if (!candidate) continue;
         const turns = await this.deps.t3.userTurns(candidate);
-        const landed = turns !== "gone" && turns.some((turn) => wanted.every((line) => headerOf(turn).includes(line)));
+        const landed = turns !== "gone" && turns.some((turn) => isDispatcherTurn(turn) && wanted.every((line) => headerOf(turn).includes(line)));
         if (landed) return finish({ kind: "recovered", threadId: candidate });
       }
     }
-    return finish({ kind: "unsent", threadId: live });
+    return sendNow(live);
   }
 
   private facts(item: Target, title: string, delivery: Delivery): RequestFacts {
@@ -517,6 +526,11 @@ export class Dispatcher {
     }
     return null;
   }
+}
+
+/** Whether a turn has the request line of a dispatcher turn. A person who quotes only the header has none. T3 can trim an empty request's last newline. */
+function isDispatcherTurn(turn: string): boolean {
+  return `${turn}\n`.includes(REQUEST_DELIMITER);
 }
 
 /** A dispatcher turn's lines before `Request:`, so request text that copies a header line matches nothing. */

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 
-import { Dispatcher, MARKER } from "./dispatcher";
+import { Dispatcher, MARKER, sendingMarker } from "./dispatcher";
 import { messageTail, RequestError, type Annotation, type Source, type SourceEvent } from "./source";
 import { T3 } from "./t3";
 
@@ -189,6 +189,25 @@ test.each(["shutdown", "disconnect", "deleted page"] as const)("the read retry e
   expect(world.turns).toEqual(end === "shutdown" ? [] : ["start t1"]);
 });
 
+test("a retry read that answers after the stream dropped hands out nothing, and the next connection's scan does", async () => {
+  await dropRequest(1, unavailable());
+  const release = Promise.withResolvers<void>();
+  world.held = release.promise;
+  await advance(100);
+  expect(world.reads).toBe(2);
+
+  world.disconnect();
+  await nextTurn();
+  world.held = undefined;
+  release.resolve();
+  await advance(9_000);
+  expect(world.reads).toBe(2);
+  expect(world.turns).toEqual([]);
+
+  await advance(1_000);
+  expect(world.turns).toEqual(["start t1"]);
+});
+
 /** Leaves requests that T3 took and the page never bound, as when the dispatcher stops in between. */
 async function stopBeforeBind(...ids: string[]): Promise<void> {
   world.bindFails = true;
@@ -221,14 +240,41 @@ test("after a rename, a restart finds the turns of two unbound requests in the t
   }
 });
 
-test.each([
-  { other: "another request", header: ["Annotation: a2", `Target: ${PAGE}`, "Delivery: request"] },
-  { other: "another page", header: ["Annotation: a1", "Target: guides/other", "Delivery: request"] },
-  { other: "another reply", header: ["Annotation: a1", `Target: ${PAGE}`, "Delivery: r9"] },
-])("after a rename, a thread under the old title that holds the turn of $other is not taken for the request", async ({ header }) => {
+test.each(["the turn never reached T3", "the thread on the marker is gone"])("a replacement thread started after a restart is found again after another stop and rename when %s", async (before) => {
   await stopBeforeBind("a1");
-  const request = ["Annotation: a1", `Target: ${PAGE}`, "Delivery: request"].join("\n");
-  world.threads = [{ threadId: "other", title: "Old · docs", status: "running", turns: [`${header.join("\n")}\nRequest:\n${request}`] }];
+  if (before === "the thread on the marker is gone") {
+    // The marker names an existing thread, which is deleted before the restart.
+    world.annotationList[0]!.replies = [{ id: "m1", author: "system", body: sendingMarker("Old · docs", "deleted", "request") }];
+  }
+  world.threads = [];
+  world.turns = [];
+
+  world.pageTitle = "New";
+  world.bindFails = true;
+  stop = world.run();
+  await nextTurn();
+  await stop();
+  expect(world.turns).toEqual(["start t1"]);
+
+  world.pageTitle = "Newer";
+  world.bindFails = false;
+  stop = world.run();
+  await nextTurn();
+  expect(world.turns).toEqual(["start t1"]);
+  expect(world.annotationList[0]?.thread?.id).toBe("t1");
+  expect(world.sent("a1")).toBe(1);
+});
+
+const OWN_HEADER = ["Annotation: a1", `Target: ${PAGE}`, "Delivery: request"];
+
+test.each([
+  { other: "another request", header: ["Annotation: a2", `Target: ${PAGE}`, "Delivery: request"], tail: ["Request:", ...OWN_HEADER] },
+  { other: "another page", header: ["Annotation: a1", "Target: guides/other", "Delivery: request"], tail: ["Request:", ...OWN_HEADER] },
+  { other: "another reply", header: ["Annotation: a1", `Target: ${PAGE}`, "Delivery: r9"], tail: ["Request:", ...OWN_HEADER] },
+  { other: "a person who quotes its lines", header: ["What happened to this one?", ...OWN_HEADER], tail: [] },
+])("after a rename, a thread under the old title that holds the turn of $other is not taken for the request", async ({ header, tail }) => {
+  await stopBeforeBind("a1");
+  world.threads = [{ threadId: "other", title: "Old · docs", status: "running", turns: [[...header, ...tail].join("\n")] }];
   world.turns = [];
   world.pageTitle = "New";
   stop = world.run();
