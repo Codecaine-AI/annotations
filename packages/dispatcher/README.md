@@ -103,8 +103,8 @@ with `launchctl kickstart -k gui/$(id -u)/ai.codecaine.dispatcher`.
   threads. `threadTitle` in `src/dispatcher.ts` builds the title for the
   markers, the start call, the `thread` field and the list match.
 - **What it writes, in order.** First a `system` reply
-  `Sending to T3 thread "<title>" (t3-thread://v1/<id>). Delivery: ...` (or
-  `Sending to T3 as a new thread "<title>". ...`), then the T3 call, then the
+  `Sending to T3 thread "<title>" check "<check>" (t3-thread://v1/<id>).
+  Delivery: ...` (or `Sending to T3 as a new thread "<title>" check "<check>". ...`), then the T3 call, then the
   thread id into the annotation's `thread` field, then the `system` reply
   `Sent to T3 thread "<title>" (t3-thread://v1/<id>). Delivery: ...`. The
   `Sending` marker goes down before the T3 call so a restart can tell that a
@@ -112,7 +112,11 @@ with `launchctl kickstart -k gui/$(id -u)/ai.codecaine.dispatcher`.
   marker with no `Sent` after it is completed on restart. The dispatcher looks
   for the turn in the thread the marker names and in the target's own thread.
   When it is there, no second turn goes out and the `Sent` marker carries a
-  note. When it is not, the turn goes out now. Every surface gets the
+  note. When it is not, the turn goes out now, under a new `Sending` marker.
+  Each turn carries a random `Key:` line, and its marker shows only a hash of
+  it, the check. A turn is there only when its key fits a check, so quoted or
+  handwritten text never counts as a turn that was sent. A marker of an older
+  version has no check, and there the whole turn must match. Every surface gets the
   same two markers through its own reply write: the reply route on docs and
   Prompt Kit, and a board save on canvas. Canvas has no reply route, so the
   dispatcher reads the board and saves it with the reply added and

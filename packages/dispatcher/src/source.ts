@@ -1,3 +1,5 @@
+import { createHash, randomBytes } from "node:crypto";
+
 import type { Surface } from "./config";
 
 /**
@@ -40,6 +42,8 @@ export type RequestFacts = {
   /** The delivery's identity on the annotation: `request`, or the id of the newest human reply it carries. */
   delivered: string;
   text: string;
+  /** Proves that the dispatcher sent this turn. See `newKey`. */
+  key?: string;
 };
 
 export interface Source {
@@ -89,6 +93,24 @@ export function requestLead(facts: RequestFacts, noun: string): string {
   return `A human ${verb} on the ${noun} "${facts.title}" (${facts.target}).`;
 }
 
+/**
+ * A key for one delivery. The turn carries it, and the `Sending` marker
+ * carries only its check. Nobody can write the key before the turn is out, so
+ * a turn with the right key is one that the dispatcher sent.
+ */
+export function newKey(): string {
+  return randomBytes(16).toString("hex");
+}
+
+export function checkOf(key: string): string {
+  return createHash("sha256").update(key).digest("hex").slice(0, 32);
+}
+
+/** The key that a turn carries, or null. */
+export function keyIn(turn: string): string | null {
+  return /^Key: ([0-9a-f]{32})$/m.exec(turn)?.[1] ?? null;
+}
+
 /** The lines every thread message ends with. */
 export function messageTail(facts: RequestFacts, where: string[]): string[] {
   return [
@@ -96,6 +118,7 @@ export function messageTail(facts: RequestFacts, where: string[]): string[] {
     "If your harness does not set T3CODE_THREAD_ID (Codex does not), pass this thread's id as thread_id to canvas_open, docs_begin or prompts_begin, so the action log joins your edits to this thread.",
     "",
     ...turnHeader(facts),
+    ...(facts.key ? [`Key: ${facts.key}`] : []),
     ...where,
     REQUEST_LINE,
     facts.text,
