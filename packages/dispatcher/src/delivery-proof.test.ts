@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, jest, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 
 import { Dispatcher, MARKER, SENDING_MARKER, sendingMarker } from "./dispatcher";
@@ -17,7 +17,11 @@ class World implements Source {
     id: "a1", body: "Request", intent: "agent-request", status: "open", createdAt: "2026-12-01", thread: { id: "t1", title: TITLE },
     replies: [{ id: "m1", author: "system", body: `${MARKER} "${TITLE}" (t3-thread://v1/t1). Delivery: request.` }],
   };
+  /** More requests on the page, handled before a1. */
   readonly others: Annotation[] = [];
+  private readonly titles = new Map<string, string>();
+  /** The next bind of this request fails. */
+  bindFailsOnce: string | null = null;
   readonly threads = new Map<string, string[]>([["t1", ["First turn"]]]);
   /** `start` or `send`, then the thread id, one per turn that T3 took. */
   readonly turns: string[] = [];
@@ -38,21 +42,35 @@ class World implements Source {
   }
   async targets() { return [PAGE]; }
   async title() { return this.pageTitle; }
-  async annotations() { return structuredClone([this.annotation, ...this.others]); }
-  async setThread(_target: string, _id: string, thread: { id: string }) {
-    if (this.dies === "before the bind") return new Promise<void>(() => {});
-    this.annotation.thread = thread;
+  async annotations() { return structuredClone([...this.others, this.annotation]); }
+  async setThread(_target: string, id: string, thread: { id: string }) {
+    if (this.bindFailsOnce === id) {
+      this.bindFailsOnce = null;
+      throw new Error("annotation store unavailable");
+    }
+    if (id === "a1" && this.dies === "before the bind") return new Promise<void>(() => {});
+    this.find(id).thread = thread;
   }
-  async reply(_target: string, _id: string, body: string) {
+  async reply(_target: string, id: string, body: string) {
     if (this.refusesOne && body.startsWith(SENDING_MARKER)) {
       this.refusesOne = false;
       throw new Error("annotation store unavailable");
     }
-    this.annotation.replies!.push({ id: `s${this.annotation.replies!.length}`, author: "system", body });
+    const replies = (this.find(id).replies ??= []);
+    replies.push({ id: `s${replies.length}`, author: "system", body });
     if (this.dies === "before the send" && body.startsWith(SENDING_MARKER)) return new Promise<void>(() => {});
     if (this.answerLost && body.startsWith(SENDING_MARKER)) throw new Error("connection reset");
   }
   message(facts: Parameters<Source["message"]>[0]) { return [requestLead(facts, "docs page"), ...messageTail(facts, [`Page: ${PAGE}`])].join("\n"); }
+
+  private find(id: string): Annotation {
+    return [this.annotation, ...this.others].find((item) => item.id === id)!;
+  }
+
+  /** The threads that hold a turn for the reply `r1` on a1, one entry per turn. */
+  turnsForR1(): string[] {
+    return [...this.threads].flatMap(([id, turns]) => turns.filter((turn) => turn.includes(`${HEADER}\nKey: `)).map(() => id));
+  }
 
   /** A person replies on the request. */
   answer(id = "r1", body = "Add a diagram"): void {
@@ -65,17 +83,19 @@ class World implements Source {
     class MemoryT3 extends T3 {
       override async show(id: string) { return world.threads.has(id) ? "alive" as const : "gone" as const; }
       override async userTurns(id: string) { return world.threads.get(id) ?? "gone" as const; }
-      override async list() { return [...world.threads.keys()].map((threadId) => ({ threadId, title: TITLE, status: "idle" })); }
+      override async list() { return [...world.threads.keys()].map((threadId) => ({ threadId, title: world.titles.get(threadId) ?? TITLE, status: "idle" })); }
       override async send(id: string, text: string) {
         if (world.sendFails) throw new Error("T3 server unavailable");
         world.threads.get(id)!.push(text);
         world.turns.push(`send ${id}`);
-        if (world.dies === "before the bind") return new Promise<void>(() => {});
+        if (world.dies === "before the bind" && text.includes(HEADER)) return new Promise<void>(() => {});
       }
-      override async start(_project: string, _title: string, text: string) {
-        world.threads.set("t2", [text]);
-        world.turns.push("start t2");
-        return "t2";
+      override async start(_project: string, title: string, text: string) {
+        const id = `t${world.titles.size + 2}`;
+        world.threads.set(id, [text]);
+        world.titles.set(id, title);
+        world.turns.push(`start ${id}`);
+        return id;
       }
     }
     const controller = new AbortController();
@@ -269,4 +289,49 @@ test.each([
   world.threads.get("t1")!.push(turn);
   await world.restart();
   expect(world.turns).toEqual([...turns]);
+});
+
+describe("on a renamed page whose newest thread is gone", () => {
+  /** r1 is announced for the older t1 and not sent. A newer request is then handled first, and its bind fails once. */
+  async function interruptTwice(between: () => void): Promise<void> {
+    world.others.push({ id: "a2", body: "Newer", intent: "agent-request", status: "resolved", createdAt: "2026-12-02", thread: { id: "deleted", title: TITLE } });
+    world.pageTitle = "Renamed";
+    await announce();
+    expect(world.markers(SENDING_MARKER).at(-1)).toContain("(t3-thread://v1/t1)");
+    between();
+    world.others.unshift({ id: "a4", body: "Newest", intent: "agent-request", status: "open", createdAt: "2026-12-04" });
+    world.bindFailsOnce = "a4";
+    world.dies = "before the bind";
+    await world.restart();
+    world.dies = null;
+    await world.restart();
+  }
+
+  test("an announced reply goes to the thread that its announcement names, and only once", async () => {
+    await interruptTwice(() => {});
+    expect(world.turnsForR1()).toEqual(["t1"]);
+    expect(world.annotation.thread?.id).toBe("t1");
+  });
+
+  test("an announced reply whose thread is gone too goes out once", async () => {
+    await interruptTwice(() => world.threads.delete("t1"));
+    expect(world.turnsForR1()).toEqual(["t2"]);
+    expect(world.annotation.thread?.id).toBe("t2");
+  });
+
+  test("a retry that lands in another thread announces that one first", async () => {
+    world.pageTitle = "Renamed";
+    world.answer();
+    world.sendFails = true;
+    await world.restart();
+    world.threads.delete("t1");
+    world.dies = "before the bind";
+    jest.advanceTimersByTime(100);
+    await nextTurn();
+    expect(world.turns).toEqual(["start t2"]);
+    expect(world.markers(SENDING_MARKER).at(-1)).toStartWith("Sending to T3 as a new thread");
+    world.dies = null;
+    await world.restart();
+    expect(world.turnsForR1()).toEqual(["t2"]);
+  });
 });

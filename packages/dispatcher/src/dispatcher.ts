@@ -481,10 +481,14 @@ export class Dispatcher {
         if (landed) return finish({ kind: "recovered", threadId: candidate });
       }
     }
-    // The marker of an earlier process has a check whose key is lost, so the turn needs a new announcement.
+    // The turn goes to the thread on the marker while T3 has it: the page's other deliveries can move `live`.
+    const destination = threadId && (await this.deps.t3.show(threadId)) === "alive" ? threadId : live;
+    // A new announcement is needed for another destination, or a restart looks in the wrong place. It is
+    // also needed when the marker of an earlier process has a check whose key is lost.
     const known = this.keys.get(keyOf(item));
-    const key = known && checks?.includes(checkOf(known)) ? known : await this.announce(item, title, live, delivery);
-    return finish({ kind: "unsent", threadId: live, key });
+    const reusable = destination === threadId && known && checks?.includes(checkOf(known));
+    const key = reusable ? known : await this.announce(item, title, destination, delivery);
+    return finish({ kind: "unsent", threadId: destination, key });
   }
 
   private facts(item: Target, title: string, delivery: Delivery): RequestFacts {

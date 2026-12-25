@@ -116,7 +116,8 @@ with `launchctl kickstart -k gui/$(id -u)/ai.codecaine.dispatcher`.
   marker with no `Sent` after it is completed on restart. The dispatcher looks
   for the turn in the thread the marker names and in the target's own thread.
   When it is there, no second turn goes out and the `Sent` marker carries a
-  note. When it is not, the turn goes out now, under a new `Sending` marker.
+  note. When it is not, the turn goes out now, under a new `Sending` marker. It
+  goes to the thread that the old marker names while T3 still has it.
   Each turn carries a random `Key:` line, and its marker shows only a hash of
   it, the check. A turn is there only when its key fits a check, so quoted or
   handwritten text never counts as a turn that was sent. A marker of an older

@@ -155,6 +155,29 @@ test.each<{ where: string; titled: Record<string, string[]>; older: string[] }>(
   expect(page.turns).toEqual(["start: Reply on a1"]);
 });
 
+test.each<{ when: string; marker: string; titled: Record<string, string[]>; turn: string }>([
+  { when: "a live thread has the page's title", marker: "t1", titled: { fresh: [`Annotation: a9\nTarget: ${PAGE}\nDelivery: request\nRequest:\nEarlier`] }, turn: "send fresh: Reply on a1" },
+  { when: "the open delivery names a thread that is gone", marker: "t2", titled: {}, turn: "start: Reply on a1" },
+])("while another delivery is open, a reply does not follow it when $when", async ({ marker, titled, turn }) => {
+  const page = setUp({ ...GONE }, titled);
+  page.find("a3").replies!.push(
+    { id: "r-a3", author: "ford", body: "Reply on a3" },
+    { id: "m8", author: "system", body: sendingMarker("New · docs", marker, "r-a3") },
+  );
+  await page.reply("a1");
+  expect(page.turns).toEqual([turn]);
+});
+
+test("a restart sends an unsent reply to the older thread that its announcement names", async () => {
+  const page = setUp({ t1: "alive", t2: "alive", t3: "gone" });
+  page.find("a1").replies!.push(
+    { id: "r-a1", author: "ford", body: "Reply on a1" },
+    { id: "m9", author: "system", body: sendingMarker("New · docs", "t1", "r-a1") },
+  );
+  await page.touch("a1");
+  expect(page.turns).toEqual(["send t1: Reply on a1"]);
+});
+
 test("a reply joins the thread of another delivery that is still open instead of a new one", async () => {
   // a3 went to the older t1, and its bind has not landed yet.
   const page = setUp({ ...GONE });
