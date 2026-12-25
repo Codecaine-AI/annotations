@@ -37,6 +37,10 @@ const parseArgsEffect = Effect.fnUntraced(function* (argv: string[]) {
   if (flags.has("run")) filter.runId = flags.get("run");
   if (flags.has("since")) filter.since = flags.get("since");
   if (flags.has("until")) filter.until = flags.get("until");
+  for (const name of ["since", "until"]) {
+    const time = flags.get(name);
+    if (time !== undefined && Number.isNaN(new Date(time).getTime())) return yield* usageError(`--${name} needs a time, such as 2026-11-01T10:00:00Z`);
+  }
   if (flags.has("limit")) {
     const limit = Number(flags.get("limit"));
     if (!isValidQueryLimit(limit)) return yield* usageError("--limit needs a positive whole number");

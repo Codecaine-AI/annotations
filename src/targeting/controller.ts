@@ -134,6 +134,18 @@ function scrollListenTargets(container: HTMLElement): HTMLElement[] {
   return targets;
 }
 
+/**
+ * The HTML element a pointer event is about, or null when it is outside the
+ * container or inside a skipped element. An SVG drawing counts as the HTML
+ * element that holds it, so a host's `resolveTarget` only sees HTML elements.
+ */
+function targetableElement(raw: EventTarget | null, selector: string, container: HTMLElement): HTMLElement | null {
+  if (!(raw instanceof Element) || !container.contains(raw) || raw.closest(selector)) return null;
+  let element: Element | null = raw;
+  while (element && !(element instanceof HTMLElement)) element = element.parentElement;
+  return element;
+}
+
 function nodeInsideSkip(node: Node, selector: string, container: HTMLElement): boolean {
   const element = node instanceof HTMLElement ? node : node.parentElement;
   const hit = element?.closest(selector);
@@ -475,12 +487,16 @@ export function createTargetingController<TTarget>(
       remeasure = true;
     }
 
+    const tokenChanged = !Object.is(previous.resolveToken, next.resolveToken);
+    // Changed content can move the same elements.
+    if (next.active && tokenChanged) remeasure = true;
+
     // Controlled selected ring: re-resolve on mount, on resolver change and
     // on `resolveToken` bumps (annotations/content changed underneath us).
     if (
       previous.active !== next.active ||
       previous.resolveSelected !== next.resolveSelected ||
-      !Object.is(previous.resolveToken, next.resolveToken)
+      tokenChanged
     ) {
       const resolved = next.active && next.resolveSelected ? next.resolveSelected() : null;
       if (!sameElementList(selectedElements, resolved)) {
@@ -526,13 +542,8 @@ export function createTargetingController<TTarget>(
     }
 
     if (options.suppressHover) return;
-    const raw = event.target;
-    if (!(raw instanceof HTMLElement) || !container.contains(raw)) return;
-    if (raw.closest(skipSelector())) {
-      if (hover) setHover(null);
-      return;
-    }
-    const resolved = options.resolveTarget(raw);
+    const pointed = targetableElement(event.target, skipSelector(), container);
+    const resolved = pointed && options.resolveTarget(pointed);
     const elements = resolved?.elements;
     if (!resolved || !elements?.length) {
       if (hover) setHover(null);
@@ -551,16 +562,15 @@ export function createTargetingController<TTarget>(
   const click = (event: TargetingMouseEvent) => {
     const onTargetSelect = options.onTargetSelect;
     if (!options.active || !onTargetSelect) return;
-    const raw = event.target;
-    if (!(raw instanceof HTMLElement) || !container.contains(raw)) return;
-    if (raw.closest(skipSelector())) return;
+    const pointed = targetableElement(event.target, skipSelector(), container);
+    if (!pointed) return;
     if (event.detail > 0 && rangeReleaseOwnsClick) {
       rangeReleaseOwnsClick = false;
       event.preventDefault();
       return;
     }
     if (hasNonCollapsedSelectionIn(container)) return;
-    const resolved = options.resolveTarget(raw);
+    const resolved = options.resolveTarget(pointed);
     if (!resolved || resolved.elements.length === 0) return;
     event.preventDefault();
     onTargetSelect(resolved);

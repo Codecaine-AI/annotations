@@ -129,6 +129,27 @@ describe("AnnotationPanel", () => {
       }),
     ));
 
+  it("scene: a patch from a later agent run can be undone after the first patch was", () =>
+    run(
+      Effect.gen(function* () {
+        const withPatch = (patchId: string) => ({
+          annotations: [row({ agentRun: { sessionId: "s1", patchId, summary: "Edited." } })],
+          selection: null,
+          canUndoPatch: true,
+        });
+        const s = yield* HtmlScene.make(AnnotationPanelNoDeps, withPatch("p1"));
+        s.click(HtmlLocator.role("button", { name: "Undo" }))
+          .resolve(UndoPatch, Message.SucceededUndoPatch({ annotationId: "c1" }))
+          .expect(HtmlLocator.role("button", { name: "Undone" })).toBeDisabled()
+          .props(withPatch("p2"))
+          .click(HtmlLocator.role("button", { name: "Undo" }))
+          .expectExact(UndoPatch.make({ annotationId: "c1", patchId: "p2" }))
+          .expect(HtmlLocator.role("button", { name: "Undoing..." })).toBeDisabled()
+          .resolve(UndoPatch, Message.FailedUndoPatch({ annotationId: "c1", reason: "Conflict" }))
+          .expect(HtmlLocator.role("button", { name: "Undo" })).toExist();
+      }),
+    ));
+
   it("scene: a reply opens focused, files the trimmed body once, and closes on success", () =>
     run(
       Effect.gen(function* () {

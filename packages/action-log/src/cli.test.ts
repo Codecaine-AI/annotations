@@ -90,6 +90,11 @@ test("query reports a missing file and a bad flag without creating a log", async
   const bad = await run(["query", "--bogus", "1", "--path", path]);
   expect(bad.code).toBe(2);
   expect(bad.stderr).toContain("unknown flag: --bogus");
+  openActionLog({ path }).close();
+  for (const flag of ["--since", "--until"]) {
+    const time = await run(["query", flag, "yesterday", "--path", path]);
+    expect([time.code, time.stderr.split("\n")[0]]).toEqual([2, `${flag} needs a time, such as 2026-11-01T10:00:00Z`]);
+  }
   expect(() => parseArgs(["--limit", "0"])).toThrow("--limit");
   expect(() => parseArgs(["--limit", "1.5"])).toThrow("--limit needs a positive whole number");
 });
