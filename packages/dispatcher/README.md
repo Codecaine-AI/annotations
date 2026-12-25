@@ -97,8 +97,9 @@ with `launchctl kickstart -k gui/$(id -u)/ai.codecaine.dispatcher`.
 - **Which thread.** The newest `thread` field among the page's, board's or
   prompt's annotations, when `t3 thread show` confirms it still exists. When T3
   reports that thread missing, a new delivery takes the next newest one that
-  still exists, unless another delivery on the same target is in flight. Any
-  other error is not a missing thread, and the dispatch is retried. Else a
+  still exists. While another delivery on the same target is in flight, the
+  title lookup below comes first, and then the thread that its marker names.
+  Any other error is not a missing thread, and the dispatch is retried. Else a
   thread in the surface's T3 project with the same thread title, surface
   suffix included, from `t3 thread list`, that also holds a turn naming the
   target, because two pages can share a title. Else `t3 thread start`. The suffix

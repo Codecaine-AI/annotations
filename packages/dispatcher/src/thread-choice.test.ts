@@ -155,6 +155,17 @@ test.each<{ where: string; titled: Record<string, string[]>; older: string[] }>(
   expect(page.turns).toEqual(["start: Reply on a1"]);
 });
 
+test("a reply joins the thread of another delivery that is still open instead of a new one", async () => {
+  // a3 went to the older t1, and its bind has not landed yet.
+  const page = setUp({ ...GONE });
+  page.find("a3").replies!.push(
+    { id: "r-a3", author: "ford", body: "Reply on a3" },
+    { id: "m8", author: "system", body: sendingMarker("New · docs", "t1", "r-a3") },
+  );
+  await page.reply("a1");
+  expect(page.turns).toEqual(["send t1: Reply on a1"]);
+});
+
 test.each([
   { left: "one older thread", oldest: "alive", turns: ["send t1: Reply on a3", "send t1: Reply on a2"] },
   { left: "no thread", oldest: "gone", turns: ["start: Reply on a3", "send started: Reply on a2"] },

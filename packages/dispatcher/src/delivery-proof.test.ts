@@ -141,6 +141,7 @@ test.each([
 test("a header quoted in an older thread is not the reply, when the newest thread is gone and the announcement names the older one", async () => {
   world.others.push({ id: "a2", body: "Newer", intent: "agent-request", status: "resolved", createdAt: "2026-12-02", thread: { id: "deleted", title: TITLE } });
   world.threads.get("t1")!.push(HEADER);
+  world.pageTitle = "Renamed";
   await announce();
   expect(world.markers(SENDING_MARKER).at(-1)).toContain("(t3-thread://v1/t1)");
   await world.restart();

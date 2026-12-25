@@ -522,19 +522,30 @@ export class Dispatcher {
 
   /**
    * The thread for a delivery with no `Sending` marker yet: the newest bound
-   * thread that T3 still has, else what `liveThread` finds. While a delivery on
-   * the target is in flight, `liveThread` alone decides: its thread can exist
-   * with nothing bound to it, and a bind to an older thread would hide it.
+   * thread that T3 still has, else what `liveThread` finds.
+   *
+   * While another delivery on the target is open, `liveThread` decides first:
+   * the open one can have a thread that nothing is bound to yet, and a bind to
+   * an older thread would hide it. Before a new thread starts, the threads that
+   * the open markers name are tried, or a restart could miss the new one.
    */
   private async threadForNewDelivery(source: Source, target: string, annotations: Annotation[], title: string): Promise<string | null> {
-    if (!annotations.some((item) => deliveryState(item).kind === "in-flight")) {
-      const newestFirst = annotations.toSorted((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
-      for (const threadId of new Set(newestFirst.flatMap((item) => item.thread?.id ?? []))) {
-        // Only a thread that T3 reports missing is passed over. Any other failure throws, and the dispatch is retried.
-        if ((await this.deps.t3.show(threadId)) === "alive") return threadId;
-      }
+    const newestFirst = annotations.toSorted((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+    const open = newestFirst.map(deliveryState).filter((state) => state.kind === "in-flight");
+    if (open.length === 0) {
+      return (await this.firstAlive(source, newestFirst.map((item) => item.thread?.id))) ?? this.liveThread(source, target, annotations, title);
     }
-    return this.liveThread(source, target, annotations, title);
+    return (await this.liveThread(source, target, annotations, title)) ?? this.firstAlive(source, open.map((state) => state.threadId));
+  }
+
+  /** The first of these threads that T3 still has. Only a thread that T3 reports missing is passed over. Any other failure throws. */
+  private async firstAlive(source: Source, threadIds: (string | null | undefined)[]): Promise<string | null> {
+    for (const threadId of new Set(threadIds)) {
+      if (!threadId) continue;
+      if ((await this.deps.t3.show(threadId)) === "alive") return threadId;
+      this.deps.log(`[${source.surface}] thread ${threadId} is gone`);
+    }
+    return null;
   }
 
   /**
