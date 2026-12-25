@@ -1,5 +1,5 @@
 import type { Surface } from "./config";
-import { DISPATCHER_ACTOR, REQUEST_DELIMITER, targetLine, turnHeader, type Annotation, type AnnotationReply, type RequestFacts, type Source } from "./source";
+import { DISPATCHER_ACTOR, REQUEST_DELIMITER, RequestError, targetLine, turnHeader, type Annotation, type AnnotationReply, type RequestFacts, type Source } from "./source";
 import type { T3 } from "./t3";
 
 /** Completion marker: the turn is in the thread and the annotation records which replies it carried. */
@@ -24,16 +24,18 @@ export type Delivery = { kind: "created" | "replied"; text: string; delivered: s
 /**
  * Where an annotation stands: nothing to do, a delivery with a `Sending`
  * marker and no `Sent` marker after it (`threadId` is set when the marker
- * named a thread), or the next delivery to record and send.
+ * named a thread, `newThreadTitle` when it announced a new one), or the next
+ * delivery to record and send.
  */
 export type DeliveryState =
   | { kind: "idle" }
-  | { kind: "in-flight"; delivery: Delivery; threadId: string | null }
+  | { kind: "in-flight"; delivery: Delivery; threadId: string | null; newThreadTitle?: string }
   | { kind: "pending"; delivery: Delivery };
 
-type Marker = { state: "sending" | "sent"; delivered: string | null; threadId: string | null; index: number };
+type Marker = { state: "sending" | "sent"; delivered: string | null; threadId: string | null; newThreadTitle?: string; index: number };
 
 const THREAD_IN_MARKER = /^(?:Sent|Sending) to T3 thread ".*" \(t3-thread:\/\/v1\/([^)\s]+)\)\.$/s;
+const NEW_THREAD_IN_MARKER = /^Sending to T3 as a new thread "(.*)"\.$/s;
 const DELIVERY_IN_MARKER = /Delivery: (request|reply (\S+?))\.(?=$| Completed after a dispatcher restart:)/g;
 const RECOVERY_NOTE = " Completed after a dispatcher restart: the thread already had this turn.";
 
@@ -49,7 +51,7 @@ function parseMarker(reply: AnnotationReply, index: number): Marker | null {
   const delivery = Array.from(body.matchAll(DELIVERY_IN_MARKER)).at(-1);
   const delivered = delivery ? (delivery[1] === "request" ? "request" : (delivery[2] ?? null)) : null;
   const header = body.slice(0, delivery?.index).trimEnd();
-  return { state, delivered, threadId: THREAD_IN_MARKER.exec(header)?.[1] ?? null, index };
+  return { state, delivered, threadId: THREAD_IN_MARKER.exec(header)?.[1] ?? null, newThreadTitle: NEW_THREAD_IN_MARKER.exec(header)?.[1], index };
 }
 
 /** The index in `replies` through which `marker` says everything is delivered. A marker with no delivery (an old format) covers the replies before it. */
@@ -121,7 +123,7 @@ export function deliveryState(annotation: Annotation): DeliveryState {
   const from = lastSent ? deliveredIndex(replies, lastSent) : -1;
   if (sending) {
     const text = deliveryText(kind, annotation, humanReplies(replies, from, deliveredIndex(replies, sending)));
-    return { kind: "in-flight", delivery: { kind, text, delivered: sending.delivered ?? "request" }, threadId: sending.threadId };
+    return { kind: "in-flight", delivery: { kind, text, delivered: sending.delivered ?? "request" }, threadId: sending.threadId, newThreadTitle: sending.newThreadTitle };
   }
   const fresh = humanReplies(replies, from, replies.length - 1);
   if (fresh.length === 0 && kind === "replied") return idle;
@@ -139,6 +141,8 @@ export type DispatcherDeps = {
 };
 
 type Key = string;
+/** The pages of one stream connection whose read failed after a page event. `waiting` holds the ones with a retry timer. */
+type PageRetries = { signal: AbortSignal; waiting: Set<string>; failures: Map<string, number> };
 type Target = { source: Source; target: string; annotationId: string };
 /** What this process knows about a delivery it wrote a `Sending` marker for. `accepted` holds the thread id once T3 took the turn. */
 type Attempt = { delivered: string; accepted: string | null };
@@ -200,6 +204,7 @@ export class Dispatcher {
     while (!signal.aborted) {
       const connection = new AbortController();
       const retrySignal = AbortSignal.any([signal, connection.signal]);
+      const pageRetries: PageRetries = { signal: retrySignal, waiting: new Set(), failures: new Map() };
       try {
         for await (const event of source.events(signal)) {
           if (event.kind === "open") {
@@ -209,7 +214,7 @@ export class Dispatcher {
             continue;
           }
           if (event.kind === "touched") {
-            void this.checkTarget(source, event.target).catch((error) => log(`check ${event.target} failed: ${message(error)}`));
+            void this.checkTouched(source, event.target, pageRetries);
             continue;
           }
           if (event.actor === DISPATCHER_ACTOR) continue;
@@ -226,6 +231,37 @@ export class Dispatcher {
       }
       downs += 1;
       if (!signal.aborted) await sleep(Math.min(this.reconnectMs * 2 ** (downs - 1), MAX_RECONNECT_MS), signal);
+    }
+  }
+
+  /**
+   * Reads a page that changed, and reads it again with backoff while the read
+   * fails: the event was the only sign of its request. Events during the wait
+   * are covered by the retry, so each page has one. It ends when the page is
+   * gone or the connection closes, because the next connection scans every page.
+   */
+  private async checkTouched(source: Source, target: string, { signal, waiting, failures }: PageRetries): Promise<void> {
+    while (!waiting.has(target)) {
+      try {
+        await this.checkTarget(source, target);
+        failures.delete(target);
+        return;
+      } catch (error) {
+        const gone = error instanceof RequestError && error.status === 404;
+        if (gone) failures.delete(target);
+        if (gone || signal.aborted || waiting.has(target)) {
+          this.deps.log(`[${source.surface}] check ${target} failed: ${message(error)}`);
+          return;
+        }
+        const failed = (failures.get(target) ?? 0) + 1;
+        failures.set(target, failed);
+        const delay = Math.min(this.retryMs * 2 ** (failed - 1), MAX_RETRY_MS);
+        this.deps.log(`[${source.surface}] check ${target} failed (${failed}x), retry in ${delay}ms: ${message(error)}`);
+        waiting.add(target);
+        await sleep(delay, signal);
+        waiting.delete(target);
+        if (signal.aborted) return;
+      }
     }
   }
 
@@ -380,7 +416,7 @@ export class Dispatcher {
       case "idle":
         return;
       case "in-flight":
-        await this.complete({ item, annotations, annotation, delivery: state.delivery, threadId: state.threadId });
+        await this.complete({ item, annotations, annotation, delivery: state.delivery, threadId: state.threadId, newThreadTitle: state.newThreadTitle });
         // A reply that landed while the delivery was in flight is pending now, so look again.
         this.enqueue(item);
         return;
@@ -399,8 +435,8 @@ export class Dispatcher {
   }
 
   /** Finishes a delivery whose `Sending` marker is on the annotation: the T3 call unless the thread already has the turn, then the studio writes. */
-  private async complete(step: { item: Target; annotations: Annotation[]; annotation: Annotation; delivery: Delivery; threadId: string | null }): Promise<void> {
-    const { item, annotations, annotation, delivery, threadId } = step;
+  private async complete(step: { item: Target; annotations: Annotation[]; annotation: Annotation; delivery: Delivery; threadId: string | null; newThreadTitle?: string }): Promise<void> {
+    const { item, annotations, annotation, delivery, threadId, newThreadTitle } = step;
     const attempt = this.attempts.get(keyOf(item));
     const own = attempt?.delivered === delivery.delivered ? attempt : null;
     const title = await item.source.title(item.target);
@@ -412,7 +448,12 @@ export class Dispatcher {
       // on the marker, or the one a new-thread start made, holds the turn only if the call landed.
       // With `own`, this process saw its call fail, so the turn goes out now.
       const wanted = turnHeader(this.facts(item, title, delivery));
-      for (const candidate of new Set([threadId, live])) {
+      const candidates = new Set([threadId, live]);
+      if (newThreadTitle !== undefined) {
+        // The target can have a new title since. The thread still has the one on the marker.
+        for (const thread of await this.deps.t3.list(item.source.t3Project)) if (thread.title === newThreadTitle) candidates.add(thread.threadId);
+      }
+      for (const candidate of candidates) {
         if (!candidate) continue;
         const turns = await this.deps.t3.userTurns(candidate);
         const landed = turns !== "gone" && turns.some((turn) => wanted.every((line) => headerOf(turn).includes(line)));

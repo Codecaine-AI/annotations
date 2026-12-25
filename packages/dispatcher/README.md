@@ -110,7 +110,9 @@ with `launchctl kickstart -k gui/$(id -u)/ai.codecaine.dispatcher`.
   `Sending` marker goes down before the T3 call so a restart can tell that a
   delivery was handed to T3 and finish only the studio writes. A `Sending`
   marker with no `Sent` after it is completed on restart. The dispatcher looks
-  for the turn in the thread the marker names and in the target's own thread.
+  for the turn in the thread the marker names, in the target's own thread, and
+  in the threads with the title a new-thread marker gives, because the target
+  can be renamed in between.
   When it is there, no second turn goes out and the `Sent` marker carries a
   note. When it is not, the turn goes out now. Every surface gets the
   same two markers through its own reply write: the reply route on docs and
@@ -122,7 +124,9 @@ with `launchctl kickstart -k gui/$(id -u)/ai.codecaine.dispatcher`.
   in-flight deliveries, because no stream replays.
 - **Failure.** A failed dispatch is retried after 5 seconds, doubling per
   failure up to 5 minutes, on one timer per annotation. A new event for an
-  annotation in backoff waits for that timer. A retry after T3 accepted the
+  annotation in backoff waits for that timer. A failed page read after a page
+  change event is retried with the same delays, on one timer per page, until
+  the page answers 404 or the stream drops. A retry after T3 accepted the
   turn redoes only the studio writes. A dropped stream reconnects after 2
   seconds, doubling to 1 minute while the server stays down, and re-reads the
   state file.
