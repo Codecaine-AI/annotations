@@ -24,8 +24,8 @@ process knows one.
 - **Run id.** Each server process mints one with `newRunId()` at start and
   keeps it for its life. canvas-mcp is the server process. docs-mcp and
   prompt-kit-mcp mint it in the stdio bridge (`cli.ts mcp`). The bridge also
-  reads `identityFromEnv()` and forwards both with each `/rpc` call to the
-  shared daemon that writes the record.
+  reads the thread id and the agent from its environment. It forwards all
+  three with each `/rpc` call to the shared daemon that writes the record.
 - **Thread id from the environment.** Claude Code under T3 Code exports
   `T3CODE_THREAD_ID` to every MCP server it starts, and `AI_AGENT` names the
   harness. `identityFromEnv()` reads both. Codex scrubs the environment of

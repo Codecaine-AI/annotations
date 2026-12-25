@@ -22,6 +22,7 @@ test("a fixed call script writes the pre-port rows in the pre-port order, and re
     try { call(); } catch (error) { refusals.push(error instanceof Error ? `${(error as { _tag?: string })._tag}: ${error.message}` : String(error)); }
   };
 
+  const cut = `${"x".repeat(499)}…`;
   const ids = [
     log.record({ runId: "run-a", agent: "claude-code", tool: "docs_begin", target: "docs/x", result: "ok", at: T }),
     log.record({ runId: "run-a", threadId: null, agent: "claude-code", tool: "docs_write_text", target: "docs/x", result: "x".repeat(900), snapshotId: "snap", at: new Date(T) }),
@@ -32,7 +33,7 @@ test("a fixed call script writes the pre-port rows in the pre-port order, and re
   refused(() => log.record({ runId: "run-c", agent: "a", tool: "t", target: "x", result: "ok", at: "soon" }));
   refused(() => log.bindThread("", "t"));
   refused(() => log.query({ limit: 0 }));
-  expect(log.query({ threadId: "thread-1" }).map((r) => r.id)).toEqual([1, 2]);
+  expect(log.query({ threadId: "thread-1" }).map((r) => [r.id, r.result])).toEqual([[1, "ok"], [2, cut]]);
   log.close();
 
   expect(ids).toEqual([1, 2, 3]);
@@ -43,7 +44,6 @@ test("a fixed call script writes the pre-port rows in the pre-port order, and re
     "ActionLogInvalidLimit: limit must be a positive whole number, got 0",
   ]);
   const db = new Database(path, { readonly: true });
-  const cut = `${"x".repeat(499)}…`;
   expect(db.query("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
   expect(db.query("SELECT * FROM records ORDER BY id").all()).toEqual([
     { id: 1, run_id: "run-a", thread_id: null, agent: "claude-code", tool: "docs_begin", target: "docs/x", result: "ok", snapshot_id: null, at: T },
