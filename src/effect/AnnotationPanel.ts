@@ -72,7 +72,9 @@ const AnnotationPanelModel = Schema.Struct({
   /** In-flight agent runs and undos, counted by annotation id. */
   running: Schema.Record(Schema.String, Schema.Number),
   undoing: Schema.Record(Schema.String, Schema.Number),
-  /** Annotation ids whose patch was undone while the panel lived. */
+  /** The patch of the last undo, by annotation id. A later agent run brings a new patch. */
+  undoPatchIds: Schema.Record(Schema.String, Schema.String),
+  /** Annotation ids whose `undoPatchIds` patch was undone while the panel lived. */
   undone: Schema.Array(Schema.String),
   agentErrors: Schema.Record(Schema.String, Schema.String),
   /** The annotation whose reply composer is open: one at a time. */
@@ -378,7 +380,7 @@ const panelView = AnnotationPanelDef.view((h, model) => {
     const agentRun = annotation.agentRun;
     const running = (model.running[annotation.id] ?? 0) > 0;
     const undoing = (model.undoing[annotation.id] ?? 0) > 0;
-    const undone = model.undone.includes(annotation.id);
+    const undone = model.undone.includes(annotation.id) && model.undoPatchIds[annotation.id] === agentRun?.patchId;
     const agentError = model.agentErrors[annotation.id];
     return h.div
       .key(annotation.id)
@@ -509,6 +511,7 @@ export const AnnotationPanelNoDeps = AnnotationPanelDef.make({
       error: null,
       running: {},
       undoing: {},
+      undoPatchIds: {},
       undone: [],
       agentErrors: {},
       replyingId: null,
@@ -546,6 +549,8 @@ export const AnnotationPanelNoDeps = AnnotationPanelDef.make({
     ClickedUndo: ($, { annotationId, patchId, changedIds }) =>
       $.evolve({
         undoing: (counts) => bump(counts, annotationId, 1),
+        undoPatchIds: (ids) => ({ ...ids, [annotationId]: patchId }),
+        undone: (ids) => ($.model.undoPatchIds[annotationId] === patchId ? ids : withoutId(ids, annotationId)),
         agentErrors: (errors) => withoutKey(errors, annotationId),
       }).run(UndoPatch.make({ annotationId, patchId, ...(changedIds === undefined ? {} : { changedIds }) })),
     SucceededUndoPatch: ($, { annotationId }) =>
