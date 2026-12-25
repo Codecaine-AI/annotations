@@ -9,6 +9,7 @@ import type { Html } from "@effect/ui/html";
 import { cva } from "class-variance-authority";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import type { IntentOption } from "./domain";
 
 export const cn = (...inputs: ReadonlyArray<ClassValue>) => twMerge(clsx(inputs));
 
@@ -21,12 +22,10 @@ const buttonVariants = cva(
         ghost: "hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50",
       },
       size: {
-        default: "h-9 px-4 py-2 has-[>svg]:px-3",
         xs: "h-6 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
         sm: "h-8 rounded-md gap-1.5 px-3 has-[>svg]:px-2.5",
       },
     },
-    defaultVariants: { variant: "default", size: "default" },
   },
 );
 
@@ -35,14 +34,12 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground [a&]:hover:bg-primary/90",
         secondary: "bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/90",
         destructive:
           "bg-destructive text-white [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60",
         outline: "border-border text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
       },
     },
-    defaultVariants: { variant: "default" },
   },
 );
 
@@ -54,28 +51,37 @@ const TEXTAREA_CLASS = [
 
 export const Button = <M>(
   h: Html.H<M>,
-  options: { readonly variant?: "default" | "ghost"; readonly size?: "default" | "xs" | "sm"; readonly className?: string } = {},
+  { variant = "default", size }: { readonly variant?: "default" | "ghost"; readonly size: "xs" | "sm" },
 ) => {
-  const variant = options.variant ?? "default";
-  const size = options.size ?? "default";
   return h.button
     .attr("type", "button")
     .attr("data-slot", "button")
     .attr("data-variant", variant)
     .attr("data-size", size)
-    .class(cn(buttonVariants({ variant, size, className: options.className })));
+    .class(cn(buttonVariants({ variant, size })));
 };
 
 export const Badge = <M>(
   h: Html.H<M>,
-  options: { readonly variant?: "default" | "secondary" | "destructive" | "outline"; readonly className?: string } = {},
-) => {
-  const variant = options.variant ?? "default";
-  return h.span
+  { variant, className }: { readonly variant: "secondary" | "destructive" | "outline"; readonly className?: string },
+) =>
+  h.span
     .attr("data-slot", "badge")
     .attr("data-variant", variant)
-    .class(cn(badgeVariants({ variant }), options.className));
-};
+    .class(cn(badgeVariants({ variant }), className));
+
+const INTENT_CLASS = "flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors";
+const INTENT_ON = "border-primary bg-primary/10 text-primary";
+const INTENT_OFF = "border-border text-muted-foreground hover:bg-muted/50";
+
+/** One choice of the composer's intent picker. The caller adds its own data attribute, handler and children. */
+export const IntentButton = <M>(h: Html.H<M>, option: IntentOption, selected: boolean) =>
+  h.button
+    .key(option.value)
+    .attr("type", "button")
+    .attr("aria-pressed", selected ? "true" : "false")
+    .attr("title", option.hint)
+    .class(cn(INTENT_CLASS, selected ? INTENT_ON : INTENT_OFF));
 
 export const Textarea = <M>(h: Html.H<M>, className: string) =>
   h.textarea.attr("data-slot", "textarea").class(cn(...TEXTAREA_CLASS, className));

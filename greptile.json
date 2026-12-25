@@ -7,5 +7,5 @@
   "triggerOnDrafts": false,
   "autoReview": [],
   "ignorePatterns": "**/dist/**\n**/build/**\n**/node_modules/**\nbun.lock\npackage-lock.json\npnpm-lock.yaml\nyarn.lock\n**/docs/**\n**/doc.json",
-  "instructions": "Bun and TypeScript library for annotations: framework-free core in src/core/ and React components and hooks in src/react/, with tests under src/__tests__/. Focus on correctness, types, error handling and missing tests. Skip style nits."
+  "instructions": "Bun and TypeScript library for annotations: framework-free core in src/core/ and Effect UI components and mounts in src/effect/ over the targeting controller in src/targeting/, with tests under src/__tests__/ and beside the source in src/effect/. Focus on correctness, types, error handling and missing tests. Skip style nits."
 }

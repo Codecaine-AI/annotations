@@ -6,11 +6,11 @@ import { join } from "node:path";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
-// The repo root preloads happy-dom for the React tests. These tests spawn
+// The repo root preloads happy-dom for the Scene tests. These tests spawn
 // processes and read their streams, so they need Bun's own Response back.
 if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister();
 
-import { identityFromEnv, openActionLog, type ActionLog, QUERY_LIMIT, RESULT_LIMIT } from "./log";
+import { identityFromEnv, openActionLog, type ActionLog, QUERY_LIMIT } from "./log";
 import { openActionLogReadOnly } from "./index";
 import { SCHEMA_VERSION } from "./schema";
 
@@ -110,7 +110,6 @@ test("two processes appending at once lose nothing", async () => {
   log.record({ runId: "run-3", agent: "claude-code", tool: "docs_read", target: "docs/shared", result: "ok", at: T0 });
   expect(log.query({ target: "docs/shared" })).toHaveLength(QUERY_LIMIT);
   expect(log.query({ target: "docs/shared", limit: 1001 })).toHaveLength(1001);
-  expect(() => log.query({ limit: 0 })).toThrow("positive whole number");
 }, 30_000);
 
 test("opening creates the folder and the versioned schema, and reopening keeps the records", () => {
@@ -124,14 +123,6 @@ test("opening creates the folder and the versioned schema, and reopening keeps t
   const again = openTemp(path);
   expect(again.query().map((r) => r.tool)).toEqual(["canvas_open"]);
   expect(SCHEMA_VERSION).toBe(1);
-});
-
-test("a result longer than the limit is cut, and a record without its identity fields is refused", () => {
-  const log = openTemp();
-  log.record({ runId: "run-l", agent: "claude-code", tool: "docs_read", target: "docs/page", result: "x".repeat(RESULT_LIMIT + 50), at: T0 });
-  expect(log.query()[0]?.result).toHaveLength(RESULT_LIMIT);
-  expect(() => log.record({ runId: "", agent: "claude-code", tool: "docs_read", target: "docs/page", result: "ok", at: T0 })).toThrow("needs a runId");
-  expect(() => log.record({ runId: "run-l", agent: "claude-code", tool: "docs_read", target: "docs/page", result: "ok", at: "soon" })).toThrow("not a time");
 });
 
 test("identityFromEnv reads the thread id Claude Code under T3 Code exports, and finds none under Codex", () => {

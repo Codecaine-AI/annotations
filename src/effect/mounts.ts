@@ -9,7 +9,7 @@
 import { Component, Mount } from "@effect/ui";
 import { Context, Effect, Layer, Queue, Schema, Stream } from "effect";
 import { createTargetingController, type TargetingOptions } from "../targeting/controller";
-import { measureUnionRect, TARGETING_CSS, type RangeModifier, type ResolvedTarget } from "../targeting/geometry";
+import { measureUnionRect, TARGETING_CSS, type ResolvedTarget } from "../targeting/geometry";
 import { ComposerHost } from "./domain";
 
 /* ------------------------------------------------------------------ */
@@ -116,7 +116,7 @@ export const PlaceComposer = Mount.makeStream(
     ),
 );
 
-/** Focuses the field as it mounts, as React's autoFocus did. */
+/** Focuses the field as it mounts. */
 export const FocusField = Mount.make("FocusField", {}, (node: HTMLElement) =>
   Effect.sync(() => node.focus()).pipe(Effect.as(Component.noop)),
 );
@@ -125,17 +125,9 @@ export const FocusField = Mount.make("FocusField", {}, (node: HTMLElement) =>
 /* TrackTargets                                                        */
 /* ------------------------------------------------------------------ */
 
-/** The targeting options, as `useTargeting` took them, minus the two callbacks the mount reports as values. */
-export interface TrackTargetsOptions {
-  readonly active: boolean;
-  /** Map the hovered element to a resolved target, or null (not targetable). */
-  readonly resolveTarget: (element: HTMLElement) => ResolvedTarget<unknown> | null;
-  readonly resolveSelected?: (() => HTMLElement[] | null) | undefined;
-  readonly resolveToken?: unknown;
-  readonly rangeModifier?: RangeModifier | undefined;
-  readonly skipSelector?: string | undefined;
-  readonly suppressHover?: boolean | undefined;
-}
+/** The targeting options, minus the two callbacks the mount reports as values. */
+export interface TrackTargetsOptions
+  extends Readonly<Omit<TargetingOptions<unknown>, "onTargetSelect" | "onRangeSelect">> {}
 
 const isOptions = (value: unknown): value is TrackTargetsOptions =>
   typeof value === "object" && value !== null && typeof (value as { resolveTarget?: unknown }).resolveTarget === "function";

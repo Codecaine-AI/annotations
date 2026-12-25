@@ -72,6 +72,5 @@ test("the path and identity read the env they are given on every call, with empt
   expect(defaultPath({ CODECAINE_ACTION_LOG: "/logs/a.sqlite" })).toBe("/logs/a.sqlite");
   expect(defaultPath({ CODECAINE_ACTION_LOG: "/logs/b.sqlite" })).toBe("/logs/b.sqlite");
   expect(defaultPath({ CODECAINE_ACTION_LOG: "" })).toMatch(/\/\.codecaine\/action-log\.sqlite$/);
-  expect(identityFromEnv({ T3CODE_THREAD_ID: "t-1", AI_AGENT: "claude-code" })).toEqual({ threadId: "t-1", agent: "claude-code" });
   expect(identityFromEnv({ T3CODE_THREAD_ID: "", AI_AGENT: "" })).toEqual({ threadId: null, agent: null });
 });

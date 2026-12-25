@@ -16,7 +16,6 @@
       ],
       "project": [
         "src/**/*.ts",
-        "src/**/*.tsx",
         "*.ts"
       ],
       "ignoreDependencies": [

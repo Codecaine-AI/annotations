@@ -296,75 +296,12 @@ export function sameElementList(a: HTMLElement[] | null, b: HTMLElement[] | null
   return a.every((element, index) => element === b[index]);
 }
 
-/**
- * Union bounding rect of `elements`, in the content coordinates of the
- * positioned `container` (scroll offsets included). Shared by the targeting
- * overlays and the anchored composer popover — the single source of truth for
- * "where is this multi-element target" geometry.
- */
-export function measureUnionRect(
-  elements: HTMLElement[],
+/** The union of viewport rects, in the content coordinates of the positioned `container` (scroll offsets included). */
+function unionInContainer(
+  rects: ReadonlyArray<Pick<DOMRect, "top" | "left" | "right" | "bottom">>,
   container: HTMLElement,
 ): OverlayRect | null {
-  let top = Infinity;
-  let left = Infinity;
-  let right = -Infinity;
-  let bottom = -Infinity;
-  let any = false;
-
-  for (const element of elements) {
-    if (!element.isConnected) continue;
-    const rect = element.getBoundingClientRect();
-    top = Math.min(top, rect.top);
-    left = Math.min(left, rect.left);
-    right = Math.max(right, rect.right);
-    bottom = Math.max(bottom, rect.bottom);
-    any = true;
-  }
-
-  if (!any) return null;
-  const containerRect = container.getBoundingClientRect();
-  return {
-    top: top - containerRect.top + container.scrollTop,
-    left: left - containerRect.left + container.scrollLeft,
-    width: right - left,
-    height: bottom - top,
-  };
-}
-
-/**
- * Bounding rect of the live DOM selection, in the content coordinates of the
- * positioned `container` (scroll offsets included) — the geometry of the
- * in-progress drag ring. Union of the selection range's client rects, falling
- * back to the range's own bounding rect when the environment reports none.
- * Exported so tests can exercise it directly; happy-dom lacks real layout, so
- * tests stub `Range.getClientRects` / `Range.getBoundingClientRect`.
- */
-export function measureSelectionRect(
-  selection: Selection | null,
-  container: HTMLElement,
-): OverlayRect | null {
-  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
-  const range = selection.getRangeAt(0);
-  if (
-    !container.contains(range.startContainer) &&
-    !container.contains(range.endContainer)
-  ) {
-    return null;
-  }
-
-  const rects: Array<Pick<DOMRect, "top" | "left" | "right" | "bottom">> = [];
-  if (typeof range.getClientRects === "function") {
-    for (const rect of Array.from(range.getClientRects())) {
-      if (rect.width > 0 || rect.height > 0) rects.push(rect);
-    }
-  }
-  if (rects.length === 0 && typeof range.getBoundingClientRect === "function") {
-    const rect = range.getBoundingClientRect();
-    if (rect && (rect.width > 0 || rect.height > 0)) rects.push(rect);
-  }
   if (rects.length === 0) return null;
-
   let top = Infinity;
   let left = Infinity;
   let right = -Infinity;
@@ -382,4 +319,41 @@ export function measureSelectionRect(
     width: right - left,
     height: bottom - top,
   };
+}
+
+/**
+ * Union bounding rect of the connected `elements` in `container`. Shared by
+ * the targeting overlays and the anchored composer popover — the single
+ * source of truth for "where is this multi-element target" geometry.
+ */
+export function measureUnionRect(
+  elements: HTMLElement[],
+  container: HTMLElement,
+): OverlayRect | null {
+  const connected = Array.from(elements).filter((element) => element.isConnected);
+  return unionInContainer(connected.map((element) => element.getBoundingClientRect()), container);
+}
+
+/**
+ * Bounding rect of the live DOM selection in `container` — the geometry of
+ * the in-progress drag ring. Union of the selection range's client rects,
+ * falling back to the range's own bounding rect when the environment reports
+ * none.
+ */
+export function measureSelectionRect(
+  selection: Selection | null,
+  container: HTMLElement,
+): OverlayRect | null {
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+  const range = selection.getRangeAt(0);
+  if (
+    !container.contains(range.startContainer) &&
+    !container.contains(range.endContainer)
+  ) {
+    return null;
+  }
+
+  const hasArea = (rect: DOMRect) => rect.width > 0 || rect.height > 0;
+  const rects = Array.from(range.getClientRects()).filter(hasArea);
+  return unionInContainer(rects.length > 0 ? rects : [range.getBoundingClientRect()].filter(hasArea), container);
 }

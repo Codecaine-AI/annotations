@@ -17,7 +17,7 @@ import { Effect, Schema } from "effect";
 import { ComposerHost, IntentOption } from "./domain";
 import { Icon } from "./icons";
 import { ComposerPosition, FocusField, PlaceComposer } from "./mounts";
-import { Button, cn, Textarea } from "./primitives";
+import { Button, cn, IntentButton, Textarea } from "./primitives";
 
 const DEFAULT_INTENT_OPTIONS: ReadonlyArray<IntentOption> = [
   { value: "agent-request", label: "Agent request", hint: "Ask an agent to act on this." },
@@ -173,21 +173,9 @@ const popoverView = AnnotationComposerPopoverDef.view((h, model) => {
         intentOptions.length > 1 &&
           h.div.class("flex gap-1").children(
             intentOptions.map((option) =>
-              h.button
-                .key(option.value)
-                .attr("type", "button")
+              IntentButton(h, option, model.intent === option.value)
                 .attr("data-annotation-composer-intent", option.value)
-                .attr("aria-pressed", model.intent === option.value ? "true" : "false")
-                .attr("title", option.hint)
                 .on("click", Message.ClickedIntent({ value: option.value }))
-                .class(
-                  cn(
-                    "flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors",
-                    model.intent === option.value
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "border-border text-muted-foreground hover:bg-muted/50",
-                  ),
-                )
                 .children(option.value === "agent-request" && Icon(h, "Sparkles", "h-3 w-3"), option.label),
             ),
           ),
@@ -206,7 +194,7 @@ const popoverView = AnnotationComposerPopoverDef.view((h, model) => {
               (meta || ctrl) && key === "Enter" ? Message.RequestedSubmit() : undefined,
             { preventDefault: true },
           )
-          .onMount(FocusField().pipe(Mount.map(() => Component.noop))),
+          .onMount(FocusField()),
         model.error !== null &&
           h.div.attr("data-annotation-composer-error", "").class("text-xs text-destructive").children(model.error),
         h.div.attr("data-annotation-composer-footer", "").class("flex justify-end").children(

@@ -270,10 +270,9 @@ export function start() {
       );
       await new Promise((resolve) => setTimeout(resolve, 50));
       const drawn = node.querySelectorAll("textarea").length;
-      const whileMounted = started - ended;
       await Effect.runPromise(Scope.close(scope, Exit.void));
       await new Promise((resolve) => setTimeout(resolve, 50));
-      const result = { drawn, whileMounted, started, live: started - ended, nodes: node.childNodes.length };
+      const result = { drawn, started, live: started - ended, nodes: node.childNodes.length };
       node.remove();
       return result;
     },
